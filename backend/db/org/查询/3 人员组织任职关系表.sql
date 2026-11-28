@@ -7,7 +7,7 @@ BEGIN;
 CREATE TABLE IF NOT EXISTS public.t_user_org (
     -- insert id如果不提供id则数据库自动生成id
     -- 由应用层提供；不提供时由应用层用 user_id||'|'||org_code 生成
-    id VARCHAR(50) PRIMARY KEY,
+    id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
 
     user_id VARCHAR(30) NOT NULL,
 
