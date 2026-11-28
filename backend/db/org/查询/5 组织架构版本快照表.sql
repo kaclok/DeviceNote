@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS public.t_org_version_detail (
         ON DELETE CASCADE,
 
     CONSTRAINT chk_org_version_detail_type
-        CHECK (org_type IN (1, 2, 3)),
+        CHECK (org_type IN (1, 2)),
 
     CONSTRAINT uk_org_version_detail
         UNIQUE (version_id, org_code)

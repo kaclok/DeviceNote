@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS public.t_org (
     -- 直接上级组织编码
     parent_org_code VARCHAR(30),
 
-    -- 1公司 2部门 3小组
+    -- 1公司 2部门
     org_type SMALLINT NOT NULL,
 
     -- 1正常 2停用 3已撤销
@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS public.t_org (
         ON DELETE RESTRICT,
 
     CONSTRAINT chk_org_type
-        CHECK (org_type IN (1, 2, 3)),
+        CHECK (org_type IN (1, 2)),
 
     CONSTRAINT chk_org_status
         CHECK (org_status IN (1, 2, 3)),
@@ -49,7 +49,7 @@ COMMENT ON COLUMN public.t_org.org_code IS '组织编码，创建后永久唯一
 COMMENT ON COLUMN public.t_org.org_name IS '组织名称';
 COMMENT ON COLUMN public.t_org.org_full_name IS '组织完整名称';
 COMMENT ON COLUMN public.t_org.parent_org_code IS '直接上级组织编码';
-COMMENT ON COLUMN public.t_org.org_type IS '组织类型：1公司 2部门 3小组';
+COMMENT ON COLUMN public.t_org.org_type IS '组织类型：1公司 2部门';
 COMMENT ON COLUMN public.t_org.org_status IS '组织状态：1正常 2停用 3已撤销';
 
 -- =====================================================
