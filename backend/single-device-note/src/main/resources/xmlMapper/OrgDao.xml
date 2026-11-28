@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smlj.singledevice_note.org.dao.OrgDao">
+
+    <resultMap id="orgMap" type="com.smlj.singledevice_note.org.o.TOrg">
+        <id column="org_code" property="orgCode"/>
+        <result column="org_name" property="orgName"/>
+        <result column="org_full_name" property="orgFullName"/>
+        <result column="parent_org_code" property="parentOrgCode"/>
+        <result column="org_type" property="orgType"/>
+        <result column="org_status" property="orgStatus"/>
+        <result column="sort_no" property="sortNo"/>
+        <result column="remark" property="remark"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="distance" property="distance"/>
+    </resultMap>
+
+    <!--
+        子组织列表：一次 join 走闭包表，不用递归 CTE / 应用层 BFS。
+        闭包表里 distance = 0 是组织自身，所以先 distance > 0 把自己排除；
+        is_direct_children = true 时再收窄到 distance = 1。
+        排序先按 distance 分层、层内按 sort_no：保证父节点一定排在其子节点之前，前端可顺序建树。
+    -->
+    <select id="queryChildren" resultMap="orgMap">
+        select o.org_code,
+               o.org_name,
+               o.org_full_name,
+               o.parent_org_code,
+               o.org_type,
+               o.org_status,
+               o.sort_no,
+               o.remark,
+               o.create_time,
+               o.update_time,
+               r.distance
+        from public.t_org_relation r
+                 join public.t_org o on o.org_code = r.descendant_code
+        where r.ancestor_code = #{org_code}
+          and r.distance &gt; 0
+        <if test="is_direct_children">
+            and r.distance = 1
+        </if>
+        order by r.distance, o.sort_no, o.org_code
+    </select>
+
+    <resultMap id="userOrgMap" type="com.smlj.singledevice_note.org.o.TUserOrg">
+        <id column="uo_id" property="uoId"/>
+        <result column="user_id" property="userId"/>
+        <result column="user_name" property="userName"/>
+        <result column="mobile" property="mobile"/>
+        <result column="user_status" property="userStatus"/>
+        <result column="org_code" property="orgCode"/>
+        <result column="org_name" property="orgName"/>
+        <result column="is_primary" property="isPrimary"/>
+        <result column="employment_type" property="employmentType"/>
+        <result column="start_time" property="startTime"/>
+        <result column="end_time" property="endTime"/>
+    </resultMap>
+
+    <!--
+        某组织的人员列表：t_user_org 为驱动表，join t_user / t_org。
+        is_direct = true  → 只取 uo.org_code = 该组织（本部门成员，不含子部门 / 孙部门）；
+        is_direct = false → join 闭包表取该组织及其全部后代（distance = 0 落在自身）。
+        is_need_history = true（默认）→ 不滤 end_time，历史任职一起返回；
+                          false → 只取在任（end_time is null）。
+        排序：直系模式主职在前；展开模式先按 distance 再按 sort_no，让同一部门的人聚在一起。
+    -->
+    <select id="queryUsers" resultMap="userOrgMap">
+        select uo.id as uo_id,
+               uo.user_id,
+               u.user_name,
+               u.mobile,
+               u.user_status,
+               uo.org_code,
+               o.org_name,
+               uo.is_primary,
+               uo.employment_type,
+               uo.start_time,
+               uo.end_time
+        from public.t_user_org uo
+                 join public.t_user u on u.user_id = uo.user_id
+                 join public.t_org o on o.org_code = uo.org_code
+        <if test="is_direct == false">
+                 join public.t_org_relation r
+                    on r.descendant_code = uo.org_code
+                   and r.ancestor_code = #{org_code}
+        </if>
+        <where>
+            <choose>
+                <when test="is_direct">uo.org_code = #{org_code}</when>
+                <otherwise>r.ancestor_code = #{org_code}</otherwise>
+            </choose>
+            <if test="is_need_history == false">
+                and uo.end_time is null
+            </if>
+        </where>
+        <choose>
+            <when test="is_direct">
+                order by uo.is_primary desc, uo.user_id, uo.start_time desc
+            </when>
+            <otherwise>
+                order by r.distance, o.sort_no, o.org_code, uo.is_primary desc, uo.user_id, uo.start_time desc
+            </otherwise>
+        </choose>
+    </select>
+
+</mapper>

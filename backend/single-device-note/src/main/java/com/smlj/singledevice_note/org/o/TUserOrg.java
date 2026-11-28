@@ -1,0 +1,36 @@
+package com.smlj.singledevice_note.org.o;
+
+import lombok.Data;
+
+import java.time.LocalDateTime;
+
+/**
+ * 人员任职视图：t_user_org 关联 t_user / t_org 后的查询结果，对应「某组织下的人员列表」。
+ * 一条记录 = 一条任职，所以同一人兼岗时会出现在多个组织下；
+ * 带历史任职时同一人在同一组织也可能出现多条（职务变更留痕）。
+ */
+@Data
+public class TUserOrg {
+    /** 任职记录主键 = user_id|org_code，调岗/离岗用它定位 */
+    private String uoId;
+    /** 工号 */
+    private String userId;
+    /** 姓名 */
+    private String userName;
+    /** 手机号 */
+    private String mobile;
+    /** 用户状态：1 正常 2 禁用 3 锁定 */
+    private Integer userStatus;
+    /** 任职组织编码 */
+    private String orgCode;
+    /** 任职组织名称 */
+    private String orgName;
+    /** 是否主组织 */
+    private Boolean isPrimary;
+    /** 任职类型：1 正式 2 兼职 3 借调 4 临时 */
+    private Integer employmentType;
+    /** 任职开始时间 */
+    private LocalDateTime startTime;
+    /** 任职结束时间；null = 在任。带历史任职时用它区分是否已离岗 */
+    private LocalDateTime endTime;
+}

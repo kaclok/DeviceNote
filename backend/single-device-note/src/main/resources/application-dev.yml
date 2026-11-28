@@ -38,6 +38,12 @@ spring:
           username: root
           password:
           driver-class-name: com.mysql.cj.jdbc.Driver
+        # 组织架构库（PostgreSQL，public 模式）：t_org 组织树 + t_org_relation 闭包表 + t_user / t_user_org
+        org:
+          url: jdbc:postgresql://10.8.54.24:5432/org
+          username: postgres
+          password: root
+          driver-class-name: org.postgresql.Driver
 
 #  data:
 #    redis:  # Redis

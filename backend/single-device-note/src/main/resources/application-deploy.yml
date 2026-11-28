@@ -33,6 +33,11 @@ spring:
           username: root
           password:
           driver-class-name: com.mysql.cj.jdbc.Driver
+        org:
+          url: jdbc:postgresql://10.8.54.24:5432/org
+          username: postgres
+          password: root
+          driver-class-name: org.postgresql.Driver
 
   #  data:
   #    redis:  # Redis
