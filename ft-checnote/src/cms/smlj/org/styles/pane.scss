@@ -1,0 +1,53 @@
+/* 列表页签的公共版式：人员列表 / 下级组织共用（两页都是「工具栏 + 表格 + 吸底分页」）
+ *
+ * 由两个视图各自的 <style lang="scss" scoped> 里 @use 引入 —— 编译进各自的 scoped 样式，
+ * 但规则只此一份。改成 el-tabs 内嵌时这里是 .tab-pane 的子元素，现在是路由视图的根元素，
+ * 高度由父级 .tab-view（flex 列）分配。
+ */
+.tab-pane {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    // 内容超出一屏时整块滚：表格不再自己滚，一页有几条就画几行
+    overflow-y: auto;
+    overflow-x: hidden;
+
+    // 表格高度交给内容决定，别被 flex 压扁（压扁就退回「内部滚动、只露 7 行」的老毛病）
+    :deep(.el-table) {
+        flex: none;
+    }
+
+    .toolbar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+
+        .kw {
+            flex: none;
+            width: 190px;
+        }
+
+        .spacer {
+            flex: 1;
+        }
+
+        .el-switch + .el-switch {
+            margin-left: 6px;
+        }
+    }
+
+    .pager {
+        flex: none;
+        justify-content: center;
+        // 吸底居中：数据超出一屏时钉在面板底部，翻页不用先滚到底；
+        // 数据少、面板不滚时它就停在表格下方（sticky 不生效 = 正常流位置）
+        position: sticky;
+        bottom: 0;
+        z-index: 2;
+        background: #fff;
+        padding: 8px 0 4px;
+        border-top: 1px solid #f0f2f5;
+    }
+}

@@ -18,7 +18,7 @@ public class TOrg {
     private String orgFullName;
     /** 直接上级组织编码；根节点为 null */
     private String parentOrgCode;
-    /** 组织类型：1 公司 2 部门 3 小组 */
+    /** 组织类型：1 公司 2 部门 */
     private Integer orgType;
     /** 组织状态：1 正常 2 停用 3 已撤销 */
     private Integer orgStatus;
@@ -32,4 +32,8 @@ public class TOrg {
      * 1 = 直接下级，2 = 孙级，依此类推。来自闭包表 t_org_relation.distance，非 t_org 字段。
      */
     private Integer distance;
+    /**
+     * 该组织在任人数（t_user_org 里 end_time 为空的行数），仅直系子组织列表接口返回，非 t_org 字段。
+     */
+    private Integer userCount;
 }

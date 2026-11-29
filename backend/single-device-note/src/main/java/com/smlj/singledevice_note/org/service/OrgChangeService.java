@@ -1,0 +1,628 @@
+package com.smlj.singledevice_note.org.service;
+
+import com.baomidou.dynamic.datasource.annotation.DS;
+import com.smlj.singledevice_note.logic.util.CbsPage;
+import com.smlj.singledevice_note.org.dao.OrgDao;
+import com.smlj.singledevice_note.org.o.OrgChangeType;
+import com.smlj.singledevice_note.org.o.TOrg;
+import com.smlj.singledevice_note.org.o.TOrgChangeBatch;
+import com.smlj.singledevice_note.org.o.TOrgChangeRelation;
+import com.smlj.singledevice_note.org.o.req.OrgCreateReq;
+import com.smlj.singledevice_note.org.o.req.OrgMergeReq;
+import com.smlj.singledevice_note.org.o.req.OrgMoveReq;
+import com.smlj.singledevice_note.org.o.req.OrgOpReq;
+import com.smlj.singledevice_note.org.o.req.OrgRevokeReq;
+import com.smlj.singledevice_note.org.o.req.OrgSortReq;
+import com.smlj.singledevice_note.org.o.req.OrgSplitReq;
+import com.smlj.singledevice_note.org.o.req.OrgStatusReq;
+import com.smlj.singledevice_note.org.o.req.OrgUpdateReq;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ThreadLocalRandom;
+
+/**
+ * 组织变更（新建 / 更名等属性更新 / 调整上级 / 合并 / 拆分 / 撤销）。
+ * <p>
+ * ⚠️ 事务与数据源：本类只操作 org 库，所以类上打 @DS("org")、方法上打 @Transactional。
+ * 顺序必须是「先切库再开事务」——@DS 的拦截器优先级高于事务拦截器，事务开启时
+ * 路由数据源取到的就是 org 的连接；若把 @DS 只留在 OrgDao 上，事务会先在默认库 main 上开连接，
+ * 之后的切库就不生效（这就是项目里「@DS + @Transactional 失效」那个坑）。
+ * 所以：调用方不要在别处再包事务，也不要给本类加跨库调用。
+ * <p>
+ * 所有校验都用 IllegalArgumentException 抛，异常冒泡即回滚，由 controller 转成 Result.fail。
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+@DS("org")
+public class OrgChangeService {
+    private final OrgDao orgDao;
+
+    private static final int STATUS_NORMAL = 1;
+    private static final int STATUS_DISABLED = 2;
+    private static final int STATUS_REVOKED = 3;
+    /** org_code 为层级拼接，每级 3 位，最长 13 位（4 + 3 * 3） */
+    private static final int MAX_CODE_LEN = 13;
+    private static final int SEQ_LEN = 3;
+    private static final DateTimeFormatter BATCH_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
+
+    /* ================= 新建 ================= */
+
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> create(OrgCreateReq req) {
+        String parentCode = requireText(req.getParentOrgCode(), "parentOrgCode 不能为空");
+        String name = requireText(req.getOrgName(), "组织名称不能为空");
+        checkName(name);
+        int type = req.getOrgType() == null ? 2 : req.getOrgType();
+        checkType(type);
+
+        TOrg parent = mustGet(parentCode);
+        checkParentForNewChild(parent);
+        if (orgDao.countSiblingName(parentCode, name, null) > 0) {
+            throw err("同级下已存在同名组织：" + name);
+        }
+
+        /*
+         * 编码：前端弹窗里可手填（默认值是 createDefaults 给的下一个序号）。
+         * 手填也必须守住「上级编码 + 3 位序号」，否则层级编码这个不变量就散了，
+         * 全称/排序/调序这些按 parent_org_code 走的地方虽然不受影响，但对账和迁移会乱。
+         */
+        String code;
+        int seq;
+        if (StringUtils.hasText(req.getOrgCode())) {
+            code = checkCustomCode(parentCode, req.getOrgCode().trim());
+            seq = Integer.parseInt(code.substring(parentCode.length()));
+        } else {
+            seq = nextSeqOf(parent);
+            code = parentCode + String.format("%03d", seq);
+        }
+
+        int status = req.getOrgStatus() == null ? STATUS_NORMAL : req.getOrgStatus();
+        if (status != STATUS_NORMAL && status != STATUS_DISABLED && status != STATUS_REVOKED) {
+            throw err("orgStatus 只能是 1 正常 / 2 停用 / 3 撤销");
+        }
+
+        TOrg org = new TOrg();
+        org.setOrgCode(code);
+        org.setOrgName(name);
+        org.setOrgFullName(joinFull(parent.getOrgFullName(), name));
+        org.setParentOrgCode(parentCode);
+        org.setOrgType(type);
+        org.setOrgStatus(status);
+        // 排序号默认跟序号一致：同级第几个就排第几，前端不必再填
+        org.setSortNo(req.getSortNo() == null ? seq : req.getSortNo());
+        org.setRemark(req.getRemark());
+        orgDao.insertOrg(org);
+
+        String batchNo = record(OrgChangeType.CREATE, req,
+                "新建：" + parent.getOrgName() + " / " + name
+                        + (status == STATUS_REVOKED ? "（撤销状态）" : ""), req.getRemark());
+        orgDao.rebuildRelation();
+        log.info("组织新建 code={} name={} status={} batch={}", code, name, status, batchNo);
+        return result(batchNo, code);
+    }
+
+    /**
+     * 新建弹窗的默认值预览：下一条编码、同级序号、上级名称与全称。
+     * 与 create 共用 nextSeqOf（规则只有这一份），保证弹窗里看到的就是落库值；
+     * 并发下 create 会重算一次，最终以落库那次为准。
+     */
+    public Map<String, Object> createDefaults(String parentOrgCode) {
+        String parentCode = requireText(parentOrgCode, "parentOrgCode 不能为空");
+        TOrg parent = mustGet(parentCode);
+        int seq = nextSeqOf(parent);
+
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("parentOrgCode", parent.getOrgCode());
+        m.put("parentOrgName", parent.getOrgName());
+        m.put("parentOrgFullName", parent.getOrgFullName());
+        m.put("nextOrgCode", parentCode + String.format("%03d", seq));
+        m.put("nextSortNo", seq);
+        return m;
+    }
+
+    /** 上级是否还能挂新下级：已撤销 / 已停用 / 层级到顶都不行（手填编码与自动生成共用） */
+    private void checkParentForNewChild(TOrg parent) {
+        if (isRevoked(parent)) throw err("上级组织已撤销，不能在其下新增");
+        if (isDisabled(parent)) throw err("上级组织已停用，不能在其下新增");
+        if (parent.getOrgCode().length() + SEQ_LEN > MAX_CODE_LEN) {
+            throw err("组织层级已到上限（编码最长 " + MAX_CODE_LEN + " 位），不能再建下级");
+        }
+    }
+
+    /** 取上级下一条序号（只有自动生成编码时才需要；手填编码不受「序号用尽」限制） */
+    private int nextSeqOf(TOrg parent) {
+        checkParentForNewChild(parent);
+        String parentCode = parent.getOrgCode();
+        int seq = orgDao.nextChildSeq(parentCode) + 1;
+        if (seq > 999) throw err("同级序号已用尽（3 位）");
+        return seq;
+    }
+
+    /** 校验手填编码：必须是「上级编码 + 3 位序号」，序号 001~999，且全表唯一（含已撤销的组织） */
+    private String checkCustomCode(String parentCode, String code) {
+        if (!code.startsWith(parentCode)) {
+            throw err("组织编码必须以所选上级的编码 " + parentCode + " 开头");
+        }
+        String suffix = code.substring(parentCode.length());
+        if (!suffix.matches("\\d{3}") || "000".equals(suffix)) {
+            throw err("组织编码后 3 位必须是 001~999 的数字");
+        }
+        if (code.length() > MAX_CODE_LEN) {
+            throw err("组织编码最长 " + MAX_CODE_LEN + " 位");
+        }
+        // 已撤销的组织还占着编码（主键），重复会被库里挡下来并报一段看不懂的 SQL 错，这里先给可读提示
+        if (orgDao.queryOrg(code) != null) throw err("组织编码已存在：" + code);
+        return code;
+    }
+
+    /* ================= 属性更新（更名 / sort_no / org_type / 备注） ================= */
+
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> update(OrgUpdateReq req) {
+        String code = requireText(req.getOrgCode(), "orgCode 不能为空");
+        TOrg old = mustGet(code);
+        if (isRevoked(old)) throw err("已撤销的组织不可修改");
+
+        String name = StringUtils.hasText(req.getOrgName()) ? req.getOrgName().trim() : null;
+        Integer type = req.getOrgType();
+        Integer sortNo = req.getSortNo();
+        String remark = req.getRemark();
+        if (type != null) checkType(type);
+        if (name == null && type == null && sortNo == null && remark == null) {
+            throw err("没有要更新的字段（org_name / org_type / sort_no / remark）");
+        }
+
+        boolean nameChanged = name != null && !name.equals(old.getOrgName());
+        if (nameChanged) {
+            checkName(name);
+            if (orgDao.countSiblingName(old.getParentOrgCode(), name, code) > 0) {
+                throw err("同级下已存在同名组织：" + name);
+            }
+        }
+
+        /*
+         * 只把「真的变了」的字段放进 patch：updateOrg 的 <set> 靠「字段非 null」拼 SQL，
+         * 一个字段都没变就会拼出 `update public.t_org where org_code = ?`（缺 SET，库直接报语法错误 500）。
+         * 前端虽有脏检查，但同名重复提交、页面拿着旧值再提交（别处/别的标签页已改过）都会走到这里，必须在这一层兜住。
+         */
+        TOrg patch = new TOrg();
+        patch.setOrgCode(code);
+        if (nameChanged) patch.setOrgName(name);
+        if (type != null && !type.equals(old.getOrgType())) patch.setOrgType(type);
+        if (sortNo != null && !sortNo.equals(old.getSortNo())) patch.setSortNo(sortNo);
+        if (remark != null && !remark.equals(old.getRemark())) patch.setRemark(remark);
+
+        if (patch.getOrgName() == null && patch.getOrgType() == null
+                && patch.getSortNo() == null && patch.getRemark() == null) {
+            throw err("提交值与当前一致，没有需要修改的内容");
+        }
+
+        orgDao.updateOrg(patch);
+
+        // 改名会让整棵子树的 org_full_name 失效，必须从本节点往下重算
+        if (nameChanged) orgDao.refreshFullNameTree(code, prefixOf(old));
+
+        String title = nameChanged
+                ? "更名：" + old.getOrgName() + " → " + name
+                : "属性变更：" + old.getOrgName();
+        String batchNo = record(nameChanged ? OrgChangeType.RENAME : OrgChangeType.UPDATE, req, title, null);
+        log.info("组织更新 code={} 改名={} batch={}", code, nameChanged, batchNo);
+        return result(batchNo, code);
+    }
+
+    /* ================= 调整上级 ================= */
+
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> move(OrgMoveReq req) {
+        String code = requireText(req.getOrgCode(), "orgCode 不能为空");
+        String newParentCode = requireText(req.getNewParentOrgCode(), "newParentOrgCode 不能为空");
+        TOrg org = mustGet(code);
+        if (isRevoked(org)) throw err("已撤销的组织不可调整上级");
+        if (newParentCode.equals(code)) throw err("不能把组织挂到自己下面");
+
+        TOrg newParent = mustGet(newParentCode);
+        if (isRevoked(newParent)) throw err("目标上级已撤销");
+        // 闭包表：newParent 是 org 的后代（含自身）就会成环
+        if (orgDao.countSubtreeHits(code, newParentCode) > 0) {
+            throw err("目标上级是当前组织或其下级，调整后会形成环");
+        }
+        if (newParentCode.equals(org.getParentOrgCode()) && req.getSortNo() == null) {
+            throw err("上级没有变化");
+        }
+        if (orgDao.countSiblingName(newParentCode, org.getOrgName(), code) > 0) {
+            throw err("目标上级下已存在同名组织：" + org.getOrgName());
+        }
+
+        orgDao.updateParent(code, newParentCode, req.getSortNo());
+        // 前缀必须是「新上级的完整全名」：本节点的全名 = 新上级全名 + '/' + 本节点名。
+        // 注意不能写成 prefixOf(newParent)，那是新上级自己的上级前缀，会少拼接一层。
+        orgDao.refreshFullNameTree(code, newParent.getOrgFullName());
+        orgDao.rebuildRelation();
+
+        String batchNo = record(OrgChangeType.MOVE, req,
+                "调整上级：" + org.getOrgName() + " → " + newParent.getOrgName(), null);
+        log.info("组织调整上级 code={} {} -> {} batch={}", code, org.getParentOrgCode(), newParentCode, batchNo);
+        return result(batchNo, code);
+    }
+
+    /* ================= 合并 ================= */
+
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> merge(OrgMergeReq req) {
+        String targetCode = requireText(req.getTargetOrgCode(), "targetOrgCode 不能为空");
+        LinkedHashSet<String> sources = new LinkedHashSet<>();
+        if (req.getSourceOrgCodes() != null) {
+            for (String s : req.getSourceOrgCodes()) {
+                if (StringUtils.hasText(s)) sources.add(s.trim());
+            }
+        }
+        if (sources.isEmpty()) throw err("sourceOrgCodes 不能为空");
+        if (sources.contains(targetCode)) throw err("被合并的组织不能包含目标组织本身");
+
+        TOrg target = mustGet(targetCode);
+        if (isRevoked(target)) throw err("目标组织已撤销，不能作为合并目标");
+        for (String s : sources) {
+            TOrg o = mustGet(s);
+            if (isRevoked(o)) throw err("组织已撤销，不能参与合并：" + s);
+        }
+        // 先做全量预检，避免改了一半才发现冲突（虽然有事务能回滚，但报错更准确）
+        for (String s : sources) {
+            List<String> bad = orgDao.queryMergeIdCollisions(s, targetCode);
+            if (!bad.isEmpty()) {
+                throw err("组织 " + s + " 有 " + bad.size() + " 人在目标组织只有历史任职，迁移后会与历史记录编码冲突，"
+                        + "请先处理这些人的任职：" + joinLimit(bad, 10));
+            }
+        }
+
+        // end_time 用同一个执行时间，promoteTargetPrimary 靠它精确定位「本次被结束的主职」
+        LocalDateTime execTime = LocalDateTime.now();
+        for (String s : sources) {
+            orgDao.endConflictPosts(s, targetCode, execTime);
+            orgDao.promoteTargetPrimary(s, targetCode, execTime);
+            orgDao.movePosts(s, targetCode);
+            // 下级组织整体上挂到目标组织，并重算子树全名
+            for (String child : orgDao.queryChildCodes(s)) {
+                orgDao.updateParent(child, targetCode, null);
+                orgDao.refreshFullNameTree(child, target.getOrgFullName());
+            }
+            orgDao.updateStatus(s, STATUS_REVOKED);
+        }
+
+        String title = "合并：" + target.getOrgName() + " ← " + String.join("、", nameOf(sources));
+        String batchNo = record(OrgChangeType.MERGE, req, title, null);
+        List<TOrgChangeRelation> relations = new ArrayList<>();
+        for (String s : sources) {
+            relations.add(relation(batchNo, s, targetCode, 1, "合并入 " + target.getOrgName()));
+        }
+        orgDao.insertChangeRelations(relations);
+        orgDao.rebuildRelation();
+
+        log.info("组织合并 sources={} target={} batch={}", sources, targetCode, batchNo);
+        return result(batchNo, targetCode);
+    }
+
+    /* ================= 拆分 ================= */
+
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> split(OrgSplitReq req) {
+        String sourceCode = requireText(req.getSourceOrgCode(), "sourceOrgCode 不能为空");
+        TOrg source = mustGet(sourceCode);
+        if (isRevoked(source)) throw err("已撤销的组织不可拆分");
+        if (!StringUtils.hasText(source.getParentOrgCode())) throw err("根组织不能拆分");
+        if (req.getTargets() == null || req.getTargets().size() < 2) {
+            throw err("拆分至少需要 2 个目标组织");
+        }
+        if (orgDao.countChildren(sourceCode) > 0) {
+            throw err("该组织还有未撤销的下级组织，请先迁移或撤销下级再拆分");
+        }
+        TOrg parent = mustGet(source.getParentOrgCode());
+
+        // ① 预检：名称、类型、人员归属（不落库）
+        LinkedHashSet<String> assigned = new LinkedHashSet<>();
+        List<String> names = new ArrayList<>();
+        List<List<String>> userGroups = new ArrayList<>();
+        for (OrgSplitReq.Target t : req.getTargets()) {
+            String name = requireText(t.getOrgName(), "目标组织名称不能为空");
+            checkName(name);
+            if (names.contains(name)) throw err("目标组织名称重复：" + name);
+            names.add(name);
+            checkType(t.getOrgType() == null ? source.getOrgType() : t.getOrgType());
+            if (orgDao.countSiblingName(parent.getOrgCode(), name, null) > 0) {
+                throw err("同级下已存在同名组织：" + name);
+            }
+            List<String> uids = new ArrayList<>();
+            if (t.getUserIds() != null) {
+                for (String u : t.getUserIds()) {
+                    if (!StringUtils.hasText(u)) continue;
+                    String uid = u.trim();
+                    if (!assigned.add(uid)) throw err("工号 " + uid + " 被分配到多个目标组织");
+                    uids.add(uid);
+                }
+            }
+            if (!uids.isEmpty() && orgDao.countActivePostsOfUsers(sourceCode, uids) != uids.size()) {
+                throw err("目标组织「" + name + "」指定的人里有人在原组织没有在任任职，请刷新后重试");
+            }
+            userGroups.add(uids);
+        }
+
+        // ② 建组织 + 迁人
+        int seq = orgDao.nextChildSeq(parent.getOrgCode());
+        List<String> created = new ArrayList<>();
+        for (int i = 0; i < req.getTargets().size(); i++) {
+            OrgSplitReq.Target t = req.getTargets().get(i);
+            String name = t.getOrgName().trim();
+            if (++seq > 999) throw err("同级序号已用尽（3 位）");
+            String code = parent.getOrgCode() + String.format("%03d", seq);
+
+            TOrg org = new TOrg();
+            org.setOrgCode(code);
+            org.setOrgName(name);
+            org.setOrgFullName(joinFull(parent.getOrgFullName(), name));
+            org.setParentOrgCode(parent.getOrgCode());
+            org.setOrgType(t.getOrgType() == null ? source.getOrgType() : t.getOrgType());
+            org.setOrgStatus(STATUS_NORMAL);
+            org.setSortNo(t.getSortNo() == null ? 0 : t.getSortNo());
+            org.setRemark(t.getRemark());
+            orgDao.insertOrg(org);
+
+            List<String> uids = userGroups.get(i);
+            if (!uids.isEmpty()) orgDao.moveUserPosts(sourceCode, code, uids);
+            created.add(code);
+        }
+
+        // ③ 原组织必须清空，否则不是真正的拆分（人员的离职/调岗不在本接口职责内）
+        int remain = orgDao.countActiveUsersInOrg(sourceCode);
+        if (remain > 0) {
+            throw err("还有 " + remain + " 人未分配到任何目标组织，拆分要求把在任人员全部分配完");
+        }
+        orgDao.updateStatus(sourceCode, STATUS_REVOKED);
+
+        String title = "拆分：" + source.getOrgName() + " → " + String.join("、", names);
+        String batchNo = record(OrgChangeType.SPLIT, req, title, null);
+        List<TOrgChangeRelation> relations = new ArrayList<>();
+        for (String code : created) {
+            relations.add(relation(batchNo, sourceCode, code, 2, "拆分为 " + code));
+        }
+        orgDao.insertChangeRelations(relations);
+        orgDao.rebuildRelation();
+
+        log.info("组织拆分 source={} → {} batch={}", sourceCode, created, batchNo);
+        Map<String, Object> r = result(batchNo, sourceCode);
+        r.put("createdOrgCodes", created);
+        return r;
+    }
+
+    /* ================= 撤销 ================= */
+
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> revoke(OrgRevokeReq req) {
+        String code = requireText(req.getOrgCode(), "orgCode 不能为空");
+        TOrg org = mustGet(code);
+        if (isRevoked(org)) throw err("该组织已经是撤销状态");
+        int children = orgDao.countChildren(code);
+        if (children > 0) throw err("还有 " + children + " 个未撤销的下级组织，请先撤销或迁移下级");
+        int active = orgDao.countActiveUsersInTree(code);
+        if (active > 0) throw err("该组织及其下级还有 " + active + " 人在任，请先调岗或结束任职");
+
+        orgDao.updateStatus(code, STATUS_REVOKED);
+        String batchNo = record(OrgChangeType.CANCEL, req, "撤销：" + org.getOrgName(), req.getReason());
+        log.info("组织撤销 code={} batch={}", code, batchNo);
+        return result(batchNo, code);
+    }
+
+    /* ================= 停用 / 启用 ================= */
+
+    /**
+     * 停用 / 启用：只切 org_status，不级联、不动人员（下级组织状态各自独立）。
+     * 停用是可逆的软冻结；撤销是终态，已撤销的不能再改。
+     * 停用后不能再在其下新增下级（create 里校验），但本组织仍可改名/改属性。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> setStatus(OrgStatusReq req, boolean enable) {
+        String code = requireText(req.getOrgCode(), "orgCode 不能为空");
+        TOrg org = mustGet(code);
+        if (isRevoked(org)) throw err("已撤销的组织不能再改状态");
+        int target = enable ? STATUS_NORMAL : STATUS_DISABLED;
+        if (org.getOrgStatus() != null && org.getOrgStatus() == target) {
+            throw err(enable ? "该组织已经是正常状态" : "该组织已经是停用状态");
+        }
+        orgDao.updateStatus(code, target);
+        String batchNo = record(OrgChangeType.UPDATE, req,
+                (enable ? "启用：" : "停用：") + org.getOrgName(), req.getReason());
+        log.info("组织状态变更 code={} status={} batch={}", code, target, batchNo);
+        return result(batchNo, code);
+    }
+
+    /* ================= 拖拽调序（同级重排） ================= */
+
+    /**
+     * 同级重排：前端只提交「当前这一页的新顺序」，这里把它插回全量序列，
+     * 再把整个同级的 sort_no 重写成 1..n（只更新真正变化的行，一个批次）。
+     * <p>
+     * 为什么不让前端直接算 sort_no：分页列表看不到别的页，用「页内序号」写回会与其它页撞值
+     * （存量数据里同级 sort_no 大量重复为 1，撞了之后 order by 会整页跳位）。全量重排还能顺手
+     * 把这些重复值规范化成连续序号，之后翻页顺序才稳定。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> sort(OrgSortReq req) {
+        String parentCode = requireText(req.getParentOrgCode(), "parentOrgCode 不能为空");
+        TOrg parent = mustGet(parentCode);
+        if (isRevoked(parent)) throw err("已撤销的组织不能调整下级顺序");
+
+        LinkedHashSet<String> submitted = new LinkedHashSet<>();
+        if (req.getOrgCodes() != null) {
+            for (String code : req.getOrgCodes()) {
+                if (StringUtils.hasText(code)) submitted.add(code.trim());
+            }
+        }
+        if (submitted.isEmpty()) throw err("orgCodes 不能为空");
+        if (submitted.size() != req.getOrgCodes().size()) throw err("orgCodes 里有空值或重复的组织编码");
+
+        int pageNo = CbsPage.pageNo(req.getPageNo());
+        int pageSize = CbsPage.pageSize(req.getPageSize());
+
+        List<TOrg> all = orgDao.queryChildOrgsForSort(parentCode);
+        if (all.isEmpty()) throw err("「" + parent.getOrgName() + "」下没有可排序的下级组织");
+        int from = CbsPage.offset(pageNo, pageSize);
+        if (from >= all.size()) throw err("页码超出范围：该组织共 " + all.size() + " 个下级");
+        int to = Math.min(from + pageSize, all.size());
+
+        List<String> codes = new ArrayList<>(all.size());
+        Map<String, Integer> oldSort = new LinkedHashMap<>();
+        for (TOrg o : all) {
+            codes.add(o.getOrgCode());
+            oldSort.put(o.getOrgCode(), o.getSortNo() == null ? 0 : o.getSortNo());
+        }
+        // 提交的必须正好是这一页的成员：漏传 / 串页都会把别的页顺序搅乱，直接拒绝
+        List<String> slice = codes.subList(from, to);
+        if (submitted.size() != slice.size() || !new HashSet<>(slice).equals(submitted)) {
+            throw err("提交的组织与本页内容不一致，请刷新后重试");
+        }
+
+        List<String> next = new ArrayList<>(codes);
+        next.subList(from, to).clear();
+        next.addAll(from, submitted);
+
+        List<TOrg> patches = new ArrayList<>();
+        for (int i = 0; i < next.size(); i++) {
+            String code = next.get(i);
+            int sortNo = i + 1;
+            if (!Objects.equals(oldSort.get(code), sortNo)) {
+                TOrg patch = new TOrg();
+                patch.setOrgCode(code);
+                patch.setSortNo(sortNo);
+                patches.add(patch);
+            }
+        }
+        if (patches.isEmpty()) throw err("顺序没有变化");
+        for (TOrg patch : patches) orgDao.updateOrg(patch);
+
+        String batchNo = record(OrgChangeType.UPDATE, req,
+                "调整顺序：" + parent.getOrgName() + "（第 " + pageNo + " 页）",
+                "重写 " + patches.size() + " 条 sort_no");
+        log.info("组织调序 parent={} page={}/{} changed={} batch={}",
+                parentCode, pageNo, pageSize, patches.size(), batchNo);
+        return result(batchNo, parentCode);
+    }
+
+    /* ================= 内部工具 ================= */
+
+    private TOrg mustGet(String code) {
+        TOrg org = orgDao.queryOrg(code);
+        if (org == null) throw err("组织不存在：" + code);
+        return org;
+    }
+
+    private boolean isRevoked(TOrg org) {
+        return org.getOrgStatus() != null && org.getOrgStatus() == STATUS_REVOKED;
+    }
+
+    private boolean isDisabled(TOrg org) {
+        return org.getOrgStatus() != null && org.getOrgStatus() == STATUS_DISABLED;
+    }
+
+    private void checkType(Integer type) {
+        // 组织类型现只有两类：1 公司 / 2 部门（原「3 小组」已并入部门）
+        if (type == null || type < 1 || type > 2) {
+            throw err("orgType 只能是 1 公司 / 2 部门");
+        }
+    }
+
+    private void checkName(String name) {
+        if (name.length() > 100) throw err("组织名称不能超过 100 字");
+    }
+
+    /** 取自己的上级全名前缀：'A/B/本节点' → 'A/B'；根节点返回 '' */
+    private String prefixOf(TOrg org) {
+        String full = org.getOrgFullName();
+        String name = org.getOrgName();
+        if (!StringUtils.hasText(full) || !StringUtils.hasText(name)) return "";
+        if (full.equals(name)) return "";
+        String suffix = "/" + name;
+        if (full.endsWith(suffix)) return full.substring(0, full.length() - suffix.length());
+        int i = full.lastIndexOf('/');
+        return i > 0 ? full.substring(0, i) : "";
+    }
+
+    private String joinFull(String prefix, String name) {
+        return StringUtils.hasText(prefix) ? prefix + "/" + name : name;
+    }
+
+    private String newBatchNo() {
+        return "OB" + LocalDateTime.now().format(BATCH_FMT)
+                + String.format("%02d", ThreadLocalRandom.current().nextInt(100));
+    }
+
+    /** 写一条变更批次，返回批次号 */
+    private String record(OrgChangeType type, OrgOpReq req, String defaultTitle, String remark) {
+        LocalDateTime now = LocalDateTime.now();
+        String title = StringUtils.hasText(req.getChangeTitle()) ? req.getChangeTitle().trim() : defaultTitle;
+        if (title.length() > 200) title = title.substring(0, 200);
+
+        TOrgChangeBatch batch = new TOrgChangeBatch();
+        batch.setBatchNo(newBatchNo());
+        batch.setChangeType(type.getCode());
+        batch.setChangeTitle(title);
+        batch.setBatchStatus("EXECUTED");
+        batch.setExecuteUserId(StringUtils.hasText(req.getOperator()) ? req.getOperator().trim() : null);
+        batch.setEffectiveTime(req.getEffectiveTime() == null ? now : req.getEffectiveTime());
+        batch.setExecuteTime(now);
+        batch.setRemark(remark != null && remark.length() > 1000 ? remark.substring(0, 1000) : remark);
+        orgDao.insertChangeBatch(batch);
+        return batch.getBatchNo();
+    }
+
+    private TOrgChangeRelation relation(String batchNo, String source, String target, int type, String remark) {
+        TOrgChangeRelation rel = new TOrgChangeRelation();
+        rel.setBatchNo(batchNo);
+        rel.setSourceOrgCode(source);
+        rel.setTargetOrgCode(target);
+        rel.setRelationType(type);
+        rel.setRemark(remark);
+        return rel;
+    }
+
+    private Map<String, Object> result(String batchNo, String orgCode) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("batchNo", batchNo);
+        m.put("orgCode", orgCode);
+        return m;
+    }
+
+    private List<String> nameOf(Iterable<String> codes) {
+        List<String> names = new ArrayList<>();
+        for (String c : codes) {
+            TOrg o = orgDao.queryOrg(c);
+            names.add(o == null ? c : o.getOrgName());
+        }
+        return names;
+    }
+
+    private String joinLimit(List<String> list, int limit) {
+        if (list.size() <= limit) return String.join("、", list);
+        return String.join("、", list.subList(0, limit)) + " 等";
+    }
+
+    private String requireText(String v, String message) {
+        if (!StringUtils.hasText(v)) throw err(message);
+        return v.trim();
+    }
+
+    private IllegalArgumentException err(String message) {
+        return new IllegalArgumentException(message);
+    }
+}

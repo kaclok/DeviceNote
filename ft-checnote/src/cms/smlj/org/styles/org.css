@@ -1,0 +1,31 @@
+/* org 模块 —— 全局样式
+ *
+ * 与 cghtz.css 同一思路：el-tree-select / el-select 的下拉面板 teleport 到 body，
+ * 组件内 scoped 选择器带 data-v 属性命中不到，只能写成全局。
+ * 每条前面加 body 把特异性抬到 (0,n,1)，避免和按需注入的 Element Plus 样式抢加载顺序。
+ */
+
+:root {
+    --org-dd-font-size: 12px;
+}
+
+body .el-select__wrapper,
+body .el-select__placeholder,
+body .el-select__selected-item,
+body .el-select__input,
+body .el-select-dropdown,
+body .el-select-dropdown__list,
+body .el-select-dropdown__item {
+    font-size: var(--org-dd-font-size);
+}
+
+/* 树选择面板（el-tree-select → el-select 的下拉里嵌 el-tree） */
+body .el-tree-select__popper .el-tree-node__label,
+body .el-tree-select__popper .el-select-dropdown__item {
+    font-size: var(--org-dd-font-size);
+}
+
+/* 组织树的节点行高：名称较长时也要一行放得下 */
+body .el-tree-node__content {
+    height: 30px;
+}
