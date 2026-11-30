@@ -87,10 +87,21 @@ class SysX {
         })
     }
 
-    /** 组织属性更新（更名 / 类型 / 排序 / 备注）。上级调整不在面板里做，故无 move 分支。 */
+    /** 组织属性更新（更名 / 类型 / 排序 / 备注）。调整上级是独立流程，走 moveOrg。 */
     async updateOrg(paras, signal, onBefore, onAfter) {
         onBefore?.()
         ApiX.updateOrg(paras, signal).then(succ => {
+            onAfter?.(true, succ.data)
+        }).catch(fail => {
+            if (isCanceled(fail)) return
+            onAfter?.(false, fail)
+        })
+    }
+
+    /** 调整上级（移动）：编码不变，后端重算子树全称并重建闭包表 */
+    async moveOrg(paras, signal, onBefore, onAfter) {
+        onBefore?.()
+        ApiX.moveOrg(paras, signal).then(succ => {
             onAfter?.(true, succ.data)
         }).catch(fail => {
             if (isCanceled(fail)) return

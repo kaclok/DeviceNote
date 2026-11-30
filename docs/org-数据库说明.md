@@ -256,7 +256,7 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 >
 > - `GET /x/org/children?org_code=&is_direct_children=` —— `is_direct_children` 默认 `true`（直系下级），`false` 时返回以该组织为根的全部后代；走 `t_org_relation` 一次 join，不做递归，按 `distance` 分层 + 层内 `sort_no` 排序（父节点必在子节点前）。
 > - `GET /x/org/users?org_code=&is_direct=&is_need_history=&kw=&pageNo=&pageSize=` —— 某组织的人员列表（**已分页**）。`is_direct` 默认 `true` = 只要挂在本组织的人（不含子部门/孙部门），`false` = 本组织 + 全部下级组织（`t_org_relation` 展开）；`is_need_history` 默认 `true` = 含历史任职，`false` = 只要在任（`end_time is null`）；`kw` 匹配姓名/工号。一条记录 = 一条任职（`uoId` = `t_user_org.id`），兼岗的人在多个组织下各出现一次；直系模式主职在前，展开模式先按 `distance`/`sort_no`/`org_code` 分桶让同部门的人聚在一起。出参 `{rows,total,pageNo,pageSize}`，分页界值复用 `logic/util/CbsPage`。
-> - `GET /x/org/childrenPage?org_code=&pageNo=&pageSize=` —— **直系子组织列表（已分页）**，只取 `parent_org_code = org_code` 且未撤销（`org_status <> 3`），按 `sort_no, org_code` 排序。每行多带 `userCount`（**该组织及其全部下级的在任人数**：`t_user_org` 里 `end_time is null` 按 `user_id` 去重，join 闭包表 `t_org_relation` 取子树 —— 公司/部门节点本身基本不直接挂人，只数直系会全是 0；一人多岗跨部门兼职能命中同一祖先，故必须去重而不是数任职条数）。顺序靠**拖拽整行**调整，走 `POST /x/org/sort`（见下），不再行内编辑 `sort_no`；改名连带重算整棵子树 `org_full_name`（批次 `RENAME`），但页面不给入口。出参同 `{rows,total,pageNo,pageSize}`。
+> - `GET /x/org/childrenPage?org_code=&pageNo=&pageSize=` —— **直系子组织列表（已分页）**，只取 `parent_org_code = org_code` 且未撤销（`org_status <> 3`），按 `sort_no, org_code` 排序。每行多带 `userCount`（**该组织及其全部下级的在任人数**：`t_user_org` 里 `end_time is null` 按 `user_id` 去重，join 闭包表 `t_org_relation` 取子树 —— 公司/部门节点本身基本不直接挂人，只数直系会全是 0；一人多岗跨部门兼职能命中同一祖先，故必须去重而不是数任职条数）。顺序靠**拖拽整行**调整，走 `POST /x/org/sort`（见下），不再行内编辑 `sort_no`；改名连带重算整棵子树 `org_full_name`（批次 `RENAME`），入口在概要行「更名」按钮。出参同 `{rows,total,pageNo,pageSize}`。
 > - `GET /x/org/all?is_need_revoked=` —— 全量组织（默认排除已撤销），供前端一次建树；百余个节点，比逐层懒加载快，搜索/展开都在前端本地做。
 > - `GET /x/org/get?org_code=` —— 单个组织详情（编辑面板回显），不存在时 `data` 为空。
 >
@@ -266,8 +266,8 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 > |------|------|-------------------|--------|
 > | `/x/org/create` | 新建；`org_code` 可不传（服务端按「上级编码 + 3 位序号」生成），传了也必须是同一形态且全表唯一（含已撤销的组织），序号 001~999；`sort_no` 缺省取编码里的序号，`org_full_name` = 上级全称 + `/` + 名称；`orgStatus` 接受 1 正常（默认）/ 2 停用 / 3 已撤销（终态，建好不在树中显示，用于补录历史组织）；`parentOrgCode` 可指向任一正常组织，上级已停用 / 已撤销 / 层级到顶（编码将超 13 位）时拒绝 | `CREATE` | 无 |
 > | `/x/org/createDefaults` | 新建弹窗的默认值：`{parentOrgCode, parentOrgName, parentOrgFullName, nextOrgCode, nextSortNo}`。与 `create` 共用 `nextSeqOf`（上级状态 / 层级上限 / 序号用尽都在这里判），保证弹窗里看到的就是落库值；弹窗换上级时重取一次，并发下以 create 那次为准 | 无 | 无 |
-> | `/x/org/update` | 更名 / 调整 `sort_no` / `org_type` / 备注；只传要改的字段。**服务端只写「确实变了」的字段**：提交值与库中一致（同名重复提交、页面拿旧值再提交）返回 400「提交值与当前一致，没有需要修改的内容」，不会产生空 `SET` 的 SQL，也不记批次 | 改名 `RENAME`，否则 `UPDATE` | 无 |
-> | `/x/org/move` | 调整上级；编码不变，重算子树全名并重建闭包 | `MOVE` | 无 |
+> | `/x/org/update` | 更名 / 调整 `sort_no` / `org_type` / 备注；只传要改的字段。**服务端只写「确实变了」的字段**：提交值与库中一致（同名重复提交、页面拿旧值再提交）返回 400「提交值与当前一致，没有需要修改的内容」，不会产生空 `SET` 的 SQL，也不记批次；改名校验同级重名（`org_status <> 3` 范围内），并重算整棵子树 `org_full_name`。前端入口 = 概要行「更名」按钮（只提交 `orgName` 一个字段） | 改名 `RENAME`，否则 `UPDATE` | 无 |
+> | `/x/org/move` | 调整上级（前端「移动」按钮）：编码不变，只改 `parent_org_code`（`sortNo` 不传则保持原值），重算子树全名并重建闭包。拒绝：目标是自己（「不能把组织挂到自己下面」）、目标是自己的下级（闭包表判环）、目标已撤销、**目标已停用**（与「停用后不接收新下级」同一口径）、目标下同名、上级没变又没给 `sortNo`（「上级没有变化」） | `MOVE` | 无 |
 > | `/x/org/merge` | 多个 source 并入 target：下级上挂、在任人员迁移、source 置撤销 | `MERGE` | source→target，`relation_type=1` |
 > | `/x/org/split` | 一个 source 拆成 ≥2 个平级新组织，人员按 `userIds` 分配 | `SPLIT` | source→各新组织，`relation_type=2` |
 > | `/x/org/revoke` | 撤销：`org_status=3`，不删数据 | `CANCEL` | 无 |
@@ -292,7 +292,7 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 | `system/OrgStore.js` | **组织数据唯一来源**：`rows/loading/selectedCode` + `orgTree/currentOrg/parentName` + `loadOrgs/selectOrg`；三个视图共用一份树，避免各拉一份互不同步 |
 | `system/Dict.js` | `gd.json` 静态字典的唯一查询口（`orgTypeMeta/orgStatusMeta/typeLabel/fmtTime`） |
 | `components/OrgTree.vue` | 左侧组织树（纯展示）：本地搜索过滤、**默认收缩** + 搜索框右侧「全部展开」勾选框（取消勾选保持当前展开态）、类型色块（公司/部门）、撤销态删除线；`defineExpose({clearFilter, revealNode})` 供新建后清搜索词 / 展开定位 |
-| `views/home.vue` | 布局层：左树 + 当前组织概要 + 页签导航 + `<router-view>`（外面套 `keep-alive`，切页签不丢页码与搜索词）+ 新建/停用启用/撤销 |
+| `views/home.vue` | 布局层：左树 + 当前组织概要 + 页签导航 + `<router-view>`（外面套 `keep-alive`，切页签不丢页码与搜索词）+ 概要行按钮组 `新建 / 更名 / 移动 / 停用|启用 / 撤销`（三个弹窗：新建、更名、移动） |
 | `views/users.vue` | 人员列表（服务端分页），含下级组织 / 含历史任职两个开关（默认都开） |
 | `views/children.vue` | 下级组织（直系子部门分页），**整行拖拽调序**（松手即存，走 `/x/org/sort`，失败重拉本页还原）；部门名称 / 显示顺序都是只读文本 |
 | `framework/components/DragSortList.vue` | **公共拖拽排序列表**（原生 HTML5 拖拽，零依赖）：`rows/rowKey/cols/disabled/stickyHead` + `#head`/`#row`/`#empty` 插槽，drop 后 emit `reorder({from,to,rows})`，不持有数据、不改数组 |
@@ -305,10 +305,15 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 
 - 左侧树数据来自 `/x/org/all`（一次取全量），前端按 `parent_org_code` 建树、`sort_no` 排序；组织变更后重新拉一次即可。
 - 人员列表走**服务端分页**，`含下级组织` 开关 → `is_direct`，`含历史任职` 开关 → `is_need_history`（页面默认两者都开，即「本组织 + 全部子孙的在任与历史任职」），关键字 300ms 防抖。
-- 组织信息面板：`组织名称`(必填) / `组织编码`(只读) / `上级组织`(**只读**，调上级要走独立流程，面板不提供入口) / `显示排序` / `组织类型`(radio 取自 `t_org.org_type` 1公司/2部门) / `备注` / `组织全称`(只读 textarea) / 状态与时间(只读)，按钮：保存修改、重置。
+- 组织信息面板：`组织名称`(必填) / `组织编码`(只读) / `上级组织`(**只读**，调上级走概要行「移动」按钮，面板不提供入口) / `显示排序` / `组织类型`(radio 取自 `t_org.org_type` 1公司/2部门) / `备注` / `组织全称`(只读 textarea) / 状态与时间(只读)，按钮：保存修改、重置。
 - 保存时只提交**真正改过**的字段（后端 `update` 收到全 null 会报错），一个字段都没变直接提示「没有修改任何内容」，不产生空变更批次。
 - 下级组织的顺序 = `sort_no`（同级越小越前）：整行可拖，**松手即保存**，只能在本页内调（跨页要翻页再拖）。前端只提交本页编码顺序，`sort_no` 由服务端按全量序列重排 —— 页面看不到别的页，用页内序号直接写回会跟其它页撞值。
-- 作用于「当前组织」的操作集中在概要栏：`新建`（弹窗字段与「组织信息」同构：名称 / 编码 / 上级 / 排序 / 类型 / 备注 / 全称 / 状态，其中编码只读、全称只读且随名称实时联动、排序默认同级序号、状态可单选 正常|停用；打开时先取 `/x/org/createDefaults` 预填）、`停用|启用`（只切 `org_status` 2↔1，不级联下级、不动人员）、`撤销`。页签内容由子路由渲染，切换即换 URL，刷新/分享能停在同一个页签。
+- 作用于「当前组织」的操作集中在概要栏，顺序 `新建 / 更名 / 移动 / 停用|启用 / 撤销`：
+  - `新建`：弹窗字段与「组织信息」同构（名称 / 编码 / 上级 / 排序 / 类型 / 备注 / 全称 / 状态），编码只暴露后 3 位序号、全称随名称实时联动、排序默认同级序号、状态可单选 正常|停用|已撤销；打开时先取 `/x/org/createDefaults` 预填。
+  - `更名`：只提交 `orgName`，编码只读、全称按「上级全称 + / + 新名称」实时预览；名称没变时「确定」置灰（后端会回「提交值与当前一致」）；成功后重拉全量，树的节点文字与整棵子树全称一起刷新。
+  - `移动`：选新上级（`el-tree-select`，**候选里已剔除自己与整棵子树**，停用/已撤销置灰，移动不改编码所以不看层级上限）+ 可选「显示排序」；「移动后全称」实时预览，下方提示「上级与显示排序都没有变化，无需提交」时「确定」置灰。成功后重拉并 `revealNode` 定位到新位置。根组织没有上级，按钮直接置灰。
+  - `停用|启用`：只切 `org_status` 2↔1，不级联下级、不动人员；`撤销`：终态，前端二次确认并说明前置条件。
+- 页签内容由子路由渲染，切换即换 URL，刷新/分享能停在同一个页签。
 - dev 代理：`dev_backends.mjs` 里 `org: { api: '/api-org', url: 'http://localhost:7090' }`；访问 `http://localhost:4177/pages/smlj/org/index.html`。
 
 **组织全称数据修复（`11 重算组织全称.sql`）**

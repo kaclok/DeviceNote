@@ -236,6 +236,8 @@ public class OrgChangeService {
 
         TOrg newParent = mustGet(newParentCode);
         if (isRevoked(newParent)) throw err("目标上级已撤销");
+        // 停用 = 冻结：与新建下级同一口径，停用的组织不接收新挂进来的下级
+        if (isDisabled(newParent)) throw err("目标上级已停用，请先启用后再挂入");
         // 闭包表：newParent 是 org 的后代（含自身）就会成环
         if (orgDao.countSubtreeHits(code, newParentCode) > 0) {
             throw err("目标上级是当前组织或其下级，调整后会形成环");

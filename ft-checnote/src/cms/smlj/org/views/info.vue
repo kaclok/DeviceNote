@@ -10,7 +10,7 @@ import {notifyError} from "@/framework/services/net/NwCodeMap.js"
 /**
  * 组织信息（当前选中组织的属性编辑）
  *
- * 上级组织只读：调整上级要重算整棵子树的全称，走 /x/org/move 的独立流程更稳，
+ * 上级组织只读：调整上级要重算整棵子树的全称，走「移动」按钮 + /x/org/move 的独立流程，
  * 这里只改名称 / 类型 / 排序 / 备注。保存只提交真正变过的字段（后端收到 null 视为「不动」，
  * 一个字段都没变会直接报错，脏检查必须在前端做完）。
  */
@@ -108,6 +108,7 @@ function saveEdit() {
             </el-form-item>
             <el-form-item label="上级组织">
                 <el-input :model-value="parentName" disabled/>
+                <div class="form-tip">调整上级请用标题行右侧的「移动」（需一并重算整棵子树的全称）</div>
             </el-form-item>
             <el-form-item label="显示排序">
                 <el-input-number v-model="editForm.sortNo" :min="0" :max="9999"

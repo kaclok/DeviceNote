@@ -1,4 +1,6 @@
 <script setup lang="js">
+// auto-import 清单里没有 nextTick，必须显式导入（未导入时抛 ReferenceError 会被 .catch 吞成「加载失败」）
+import {nextTick} from "vue"
 import {OrgStore} from "../system/OrgStore.js"
 import {SysX} from "../system/SysX.js"
 import gd from "../data/gd.json"
@@ -12,11 +14,11 @@ import {notifyError} from "@/framework/services/net/NwCodeMap.js"
  * 组织架构 - 布局层
  *
  * 左树常驻，右侧三个页签是三条子路由（/home/users、/home/children、/home/info），
- * 各自是独立视图文件；本文件只负责：拉组织树、当前组织概要、新建 / 停用 / 撤销这类
- * 作用于「当前组织」的全局操作，以及给子路由挂 keep-alive（切页签回来不丢页码与搜索词）。
+ * 各自是独立视图文件；本文件只负责：拉组织树、当前组织概要、新建 / 更名 / 移动 / 停用 / 撤销
+ * 这类作用于「当前组织」的全局操作，以及给子路由挂 keep-alive（切页签回来不丢页码与搜索词）。
  */
 const sys = Singleton.getInstance(SysX)
-const {state: orgState, orgTree, currentOrg, loadOrgs, selectOrg} = OrgStore
+const {state: orgState, orgTree, currentOrg, parentName, loadOrgs, selectOrg} = OrgStore
 
 const route = useRoute()
 const router = useRouter()
@@ -63,19 +65,28 @@ const createDefaults = ref({
     nextSortNo: 1,
 })
 
-// 上级候选 = 整棵未撤销的组织树；停用 / 层级到顶的节点置灰（后端同样会拒）
+// 上级候选 = 整棵未撤销的组织树；停用 / 已撤销的节点置灰（后端同样会拒）
 const CODE_MAX_LEN = 13
 
-function toParentOption(o) {
-    return {
-        value: o.orgCode,
-        label: o.orgName,
-        disabled: o.orgStatus !== 1 || o.orgCode.length + 3 > CODE_MAX_LEN,
-        children: (o.children ?? []).map(toParentOption),
-    }
+/**
+ * 构造「可选上级」树（新建与移动共用一份映射，字段口径不散）。
+ * @param excludeCode 连同整棵子树一起剔除：移动时要排除自己，否则会成环
+ * @param checkDepth  是否按「编码会多 3 位」卡层级上限：只有新建才需要，移动不改编码
+ */
+function buildParentOptions({excludeCode = '', checkDepth = false} = {}) {
+    const walk = list => list
+        .filter(o => !excludeCode || o.orgCode !== excludeCode)
+        .map(o => ({
+            value: o.orgCode,
+            label: o.orgName,
+            fullName: o.orgFullName || '',
+            disabled: o.orgStatus !== 1 || (checkDepth && o.orgCode.length + 3 > CODE_MAX_LEN),
+            children: walk(o.children ?? []),
+        }))
+    return walk(orgTree.value)
 }
 
-const parentOptions = computed(() => orgTree.value.map(toParentOption))
+const parentOptions = computed(() => buildParentOptions({checkDepth: true}))
 
 const createRules = {
     orgName: [
@@ -220,6 +231,167 @@ function submitCreate() {
     })
 }
 
+/* ================= 更名 ================= */
+
+/**
+ * 更名只提交 orgName 一个字段：走的是 /x/org/update（后端会自己辨认这是改名，
+ * 顺带把整棵子树的 org_full_name 重算一遍并记 RENAME 批次），前端不要自己拼全称。
+ */
+const renameVisible = ref(false)
+const renameSaving = ref(false)
+const renameFormRef = ref()
+const renameForm = ref({orgCode: '', orgName: ''})
+const renameRules = {
+    orgName: [
+        {required: true, message: '请输入组织名称', trigger: 'blur'},
+        {max: 60, message: '名称不超过 60 个字', trigger: 'blur'},
+    ],
+}
+
+// 上级全称 = 上级节点的 orgFullName（组织信息里「组织全称」的前提那段）
+const renameParentFullName = computed(() => {
+    const p = currentOrg.value?.parentOrgCode
+    if (!p) return ''
+    return orgState.rows.find(o => o.orgCode === p)?.orgFullName || ''
+})
+
+const renameFullName = computed(() => {
+    const n = (renameForm.value.orgName || '').trim()
+    const p = renameParentFullName.value
+    if (!n) return p ? `${p}/` : ''
+    return p ? `${p}/${n}` : n
+})
+
+// 没改名就别让提交：后端会回 400「提交值与当前一致」，没必要走一趟
+const renameDirty = computed(() => {
+    const o = currentOrg.value
+    const n = (renameForm.value.orgName || '').trim()
+    return !!o && !!n && n !== o.orgName
+})
+
+// 重名是「同级」概念：根节点没有上级，别把 parentName 的占位文案「无（根组织）」拼进提示里
+const renameScopeText = computed(() =>
+    currentOrg.value?.parentOrgCode ? `「${parentName.value}」下不能重名` : '同级（根节点）不能重名')
+
+function openRename() {
+    const o = currentOrg.value
+    if (!o) return
+    renameForm.value = {orgCode: o.orgCode, orgName: o.orgName || ''}
+    renameSaving.value = false
+    renameVisible.value = true
+    nextTick(() => renameFormRef.value?.clearValidate?.())
+}
+
+function submitRename() {
+    renameFormRef.value?.validate(valid => {
+        if (!valid) return
+        const o = currentOrg.value
+        if (!o) return
+        const name = renameForm.value.orgName.trim()
+        if (name === o.orgName) {
+            ElMessage.info('名称没有变化')
+            return
+        }
+        renameSaving.value = true
+        sys.updateOrg({orgCode: o.orgCode, orgName: name}, undefined, () => {}, (r, data) => {
+            renameSaving.value = false
+            if (!r) {
+                notifyError(data, '更名失败')
+                return
+            }
+            renameVisible.value = false
+            ElMessage.success('更名成功')
+            // 名称与整棵子树的全称都变了：重拉全量，选中项不变，视图靠 watch(currentOrg) 回填新值
+            loadOrgs(true)
+        })
+    })
+}
+
+/* ================= 移动（调整上级） ================= */
+
+/**
+ * 调整上级走 /x/org/move：编码不变（org_code 永久唯一），只改 parent_org_code，
+ * 服务端重算子树全称并重建闭包表。前端要守住两件事：
+ * ① 候选里排除自己与自己的下级（否则成环），停用/已撤销的不可选；
+ * ② 上级没变时必须给一个新排序号，否则后端「上级没有变化」直接 400。
+ */
+const moveVisible = ref(false)
+const moveSaving = ref(false)
+const moveFormRef = ref()
+const moveForm = ref({orgCode: '', newParentOrgCode: '', sortNo: null})
+const moveRules = {
+    newParentOrgCode: [{required: true, message: '请选择新的上级组织', trigger: 'change'}],
+}
+
+// 移动不改编码，层级上限不必看：只排自己与子树
+const moveParentOptions = computed(() => buildParentOptions({
+    excludeCode: moveForm.value.orgCode, checkDepth: false,
+}))
+
+const moveNewParent = computed(() => {
+    const find = list => {
+        for (const n of list) {
+            if (n.orgCode === moveForm.value.newParentOrgCode) return n
+            const hit = find(n.children ?? [])
+            if (hit) return hit
+        }
+        return null
+    }
+    return find(orgTree.value)
+})
+
+const moveFullName = computed(() => {
+    const o = currentOrg.value
+    if (!o) return ''
+    const p = moveNewParent.value?.orgFullName || ''
+    return p ? `${p}/${o.orgName}` : o.orgName
+})
+
+const moveParentChanged = computed(() =>
+    !!moveForm.value.newParentOrgCode && moveForm.value.newParentOrgCode !== (currentOrg.value?.parentOrgCode || ''))
+
+const moveDirty = computed(() => moveParentChanged.value || moveForm.value.sortNo != null)
+
+// 根组织没有上级可挂（全库只有一个根，挂到谁都成环），不给开这个弹窗
+const canMove = computed(() => !!currentOrg.value?.parentOrgCode)
+
+function openMove() {
+    const o = currentOrg.value
+    if (!o) return
+    moveForm.value = {orgCode: o.orgCode, newParentOrgCode: o.parentOrgCode || '', sortNo: null}
+    moveSaving.value = false
+    moveVisible.value = true
+    nextTick(() => moveFormRef.value?.clearValidate?.())
+}
+
+function submitMove() {
+    moveFormRef.value?.validate(valid => {
+        if (!valid) return
+        const o = currentOrg.value
+        if (!o) return
+        if (!moveDirty.value) {
+            ElMessage.info('上级与排序都没有变化')
+            return
+        }
+        const body = {orgCode: o.orgCode, newParentOrgCode: moveForm.value.newParentOrgCode}
+        // 不填排序就保持原值；没换上级时这一项才是「变了」的依据
+        if (moveForm.value.sortNo != null) body.sortNo = moveForm.value.sortNo
+        moveSaving.value = true
+        sys.moveOrg(body, undefined, () => {}, (r, data) => {
+            moveSaving.value = false
+            if (!r) {
+                notifyError(data, '调整上级失败')
+                return
+            }
+            moveVisible.value = false
+            ElMessage.success('已调整上级')
+            // 节点换了父级，位置可能整块挪走：先选中自己再拉树，拉完展开路径定位
+            selectOrg(o.orgCode)
+            loadOrgs(true, () => treeComp.value?.revealNode(o.orgCode))
+        })
+    })
+}
+
 /* ================= 撤销 ================= */
 function revokeOrg() {
     const o = currentOrg.value
@@ -313,6 +485,10 @@ function toggleStatus() {
                             <el-button size="small" type="primary" plain :disabled="isRevoked || isDisabled"
                                        @click="openCreate">新建
                             </el-button>
+                            <el-button size="small" plain :disabled="isRevoked" @click="openRename">更名</el-button>
+                            <el-button size="small" plain :disabled="isRevoked || !canMove"
+                                       :title="canMove ? '' : '根组织没有上级，无法调整'" @click="openMove">移动
+                            </el-button>
                             <el-button v-if="!isRevoked" size="small" :type="isDisabled ? 'success' : 'warning'"
                                        plain :loading="statusSaving" @click="toggleStatus">
                                 {{ isDisabled ? '启用' : '停用' }}
@@ -398,6 +574,72 @@ function toggleStatus() {
                 <el-button @click="createVisible = false">取消</el-button>
                 <el-button type="primary" :loading="createSaving" :disabled="createLoading"
                            @click="submitCreate">确定
+                </el-button>
+            </template>
+        </el-dialog>
+
+        <!-- 更名：只改名称，编码/上级/类型不动；全称与整棵子树的全称由后端一并重算 -->
+        <el-dialog v-model="renameVisible" width="560px" destroy-on-close title="组织更名">
+            <el-form ref="renameFormRef" :model="renameForm" :rules="renameRules" label-width="96px"
+                     class="rename-form">
+                <el-form-item label="组织编码">
+                    <el-input :model-value="renameForm.orgCode" disabled/>
+                    <div class="form-tip">编码按层级生成，创建后不可改</div>
+                </el-form-item>
+                <el-form-item label="组织名称" prop="orgName">
+                    <el-input v-model="renameForm.orgName" maxlength="60" placeholder="同级下不能重名"
+                              @keyup.enter="submitRename"/>
+                    <div class="form-tip">
+                        {{ renameScopeText }}；更名会同步刷新整棵子树的组织全称
+                    </div>
+                </el-form-item>
+                <el-form-item label="组织全称">
+                    <el-input :model-value="renameFullName" type="textarea" readonly
+                              :autosize="{minRows: 1}" resize="none"/>
+                    <div class="form-tip">上级全称 +「/」+ 组织名称，自动生成</div>
+                </el-form-item>
+            </el-form>
+            <template #footer>
+                <el-button @click="renameVisible = false">取消</el-button>
+                <el-button type="primary" :loading="renameSaving" :disabled="!renameDirty"
+                           @click="submitRename">确定
+                </el-button>
+            </template>
+        </el-dialog>
+
+        <!-- 移动：调整所属上级。编码不变，只改 parent_org_code，后端重算子树全称并重建闭包表 -->
+        <el-dialog v-model="moveVisible" width="580px" destroy-on-close title="移动组织（调整上级）">
+            <el-form ref="moveFormRef" :model="moveForm" :rules="moveRules" label-width="96px" class="move-form">
+                <el-form-item label="当前组织">
+                    <el-input :model-value="`${currentOrg?.orgName || ''}（${currentOrg?.orgCode || ''}）`" disabled/>
+                </el-form-item>
+                <el-form-item label="新上级组织" prop="newParentOrgCode">
+                    <el-tree-select v-model="moveForm.newParentOrgCode" :data="moveParentOptions" check-strictly
+                                    filterable :render-after-expand="false" :expand-on-click-node="false"
+                                    style="width:100%" placeholder="选择新的上级组织"
+                                    @change="moveFormRef?.clearValidate?.(['newParentOrgCode'])"/>
+                    <div class="form-tip">
+                        自己与自己的下级不出现在候选里（否则会成环）；停用、已撤销的不可选
+                    </div>
+                </el-form-item>
+                <el-form-item label="显示排序">
+                    <el-input-number v-model="moveForm.sortNo" :min="0" :max="9999" placeholder="保持原值"
+                                     controls-position="right" style="width:140px"/>
+                    <span class="form-tip inline">留空则保持原排序号；上级没变时必须填这里才能提交</span>
+                </el-form-item>
+                <el-form-item label="移动后全称">
+                    <el-input :model-value="moveFullName" type="textarea" readonly
+                              :autosize="{minRows: 1}" resize="none"/>
+                    <div class="form-tip">新上级全称 +「/」+ 组织名称；下级全称一并重算</div>
+                    <div v-if="!moveDirty" class="form-tip warn">
+                        上级与显示排序都没有变化，无需提交
+                    </div>
+                </el-form-item>
+            </el-form>
+            <template #footer>
+                <el-button @click="moveVisible = false">取消</el-button>
+                <el-button type="primary" :loading="moveSaving" :disabled="!moveDirty" @click="submitMove">
+                    确定
                 </el-button>
             </template>
         </el-dialog>
