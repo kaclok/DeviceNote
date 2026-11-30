@@ -1,0 +1,139 @@
+/* 表单型子页面的公共版式：新建组织 / 更名 / 移动 / 人员资料（新增与编辑共用）
+ *
+ * 这些页原来是弹窗与抽屉，现在各自是一条子路由（meta.form=true），由布局层顶替页签区。
+ * 版式统一成「标题行 + 表单体 + 按钮条」：
+ * 内容短时按钮条紧跟在最后一行字段后面（不钉在面板底部）；内容超出一屏时表单体内部滚动，
+ * 按钮条回到可视区底部，返回/提交永远在视线内。
+ * 人员资料页在标题行与表单体之间还多一条页签（基本信息 / 账号信息），样式在视图里补。
+ * 由各视图的 <style scoped> 里 @use 引入，规则只此一份。
+ */
+.form-page {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+
+    .form-head {
+        flex: none;
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        padding-bottom: 10px;
+
+        .back {
+            align-self: center;
+            margin-right: 2px;
+        }
+
+        .title {
+            font-size: 15px;
+            font-weight: 600;
+        }
+
+        .sub {
+            font-size: 12px;
+            color: #94a3b8;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+    }
+
+    .form-body {
+        // 不撑满剩余空间：内容短时按钮条紧跟在最后一行字段后面（用户明确要求），
+        // 内容超出一屏时靠 flex-shrink 收缩 + 内部滚动，按钮条仍然钉在可视区底部
+        flex: 0 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        // 右留滚动条位、下留给按钮条：最后一条说明小字别贴着分隔线
+        padding: 2px 6px 12px 0;
+
+        // 表单在宽屏上别拉成一整行，输入框太长反而难读
+        .el-form {
+            max-width: 720px;
+        }
+    }
+
+    .form-foot {
+        flex: none;
+        padding: 10px 0 2px;
+        border-top: 1px solid #eef1f6;
+
+        /* 按钮跟着表单列走，而不是贴在整个面板的最右下角：
+         * 面板宽 1200 时，右对齐会把主按钮推到一千多像素以外、离开视线，
+         * 实测用户直接反馈「看不见保存按钮」。列宽与 .form-body 里的表单一致（720 + 滚动条位）。
+         * 分隔线仍是整条（挂在外层 .form-foot 上），只是按钮不再飘到最右。 */
+        .foot-inner {
+            display: flex;
+            // 按钮组靠这一列的左端（用户明确要求：取消/保存贴左，不飘到右边）
+            justify-content: flex-start;
+            align-items: center;
+            gap: 8px;
+            max-width: 726px;
+        }
+
+        .foot-tip {
+            margin-right: auto;
+            font-size: 12px;
+            color: #94a3b8;
+        }
+    }
+}
+
+/* 字段下方的说明小字。el-form-item 的 content 是 flex：
+ * 不写 basis 100% 的话，radio / switch 后面的说明会被挤在同一行 */
+.form-tip {
+    flex: 1 0 100%;
+    font-size: 11px;
+    color: #94a3b8;
+    line-height: 1.6;
+    margin-top: 2px;
+
+    &.inline {
+        flex: none;
+        margin: 0 0 0 10px;
+    }
+
+    // 「已撤销」这类不可逆选项的提示
+    &.warn {
+        color: #e6a23c;
+    }
+}
+
+/* 字段检测的结果行（工号检测 / 所属组织检测共用）：铺满在控件下一行 */
+.check-result {
+    flex: 1 0 100%;
+    margin-top: 4px;
+    font-size: 11px;
+    line-height: 1.6;
+
+    &.invalid {
+        color: #dc2626;
+    }
+
+    // 已存在 = 不能再加，红字拦下
+    &.exists {
+        color: #dc2626;
+    }
+
+    &.absent {
+        color: #15803d;
+    }
+}
+
+/* 圆形图标检测按钮（工号 / 组织编码 / 所属组织三处共用）：浅蓝圆底 + 蓝色放大镜 */
+.check-btn {
+    flex: none;
+    margin-left: 10px;
+    background: #e8f1fe;
+    border-color: #cfe0fb;
+    color: #2f6fed;
+
+    &:hover,
+    &:focus {
+        background: #d9e8fd;
+        border-color: #b6d3fa;
+        color: #2563eb;
+    }
+}

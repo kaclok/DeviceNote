@@ -1,12 +1,15 @@
 package com.smlj.singledevice_note.org.service;
 
 import com.baomidou.dynamic.datasource.annotation.DS;
+import com.smlj.singledevice_note.core.utils.PwdUtil;
 import com.smlj.singledevice_note.logic.util.CbsPage;
 import com.smlj.singledevice_note.org.dao.OrgDao;
 import com.smlj.singledevice_note.org.o.OrgChangeType;
 import com.smlj.singledevice_note.org.o.TOrg;
 import com.smlj.singledevice_note.org.o.TOrgChangeBatch;
 import com.smlj.singledevice_note.org.o.TOrgChangeRelation;
+import com.smlj.singledevice_note.org.o.TUser;
+import com.smlj.singledevice_note.org.o.TUserOrg;
 import com.smlj.singledevice_note.org.o.req.OrgCreateReq;
 import com.smlj.singledevice_note.org.o.req.OrgMergeReq;
 import com.smlj.singledevice_note.org.o.req.OrgMoveReq;
@@ -16,6 +19,9 @@ import com.smlj.singledevice_note.org.o.req.OrgSortReq;
 import com.smlj.singledevice_note.org.o.req.OrgSplitReq;
 import com.smlj.singledevice_note.org.o.req.OrgStatusReq;
 import com.smlj.singledevice_note.org.o.req.OrgUpdateReq;
+import com.smlj.singledevice_note.org.o.req.OrgUserCreateReq;
+import com.smlj.singledevice_note.org.o.req.OrgUserProfileReq;
+import com.smlj.singledevice_note.org.o.req.OrgUserUpdateReq;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -54,6 +60,17 @@ public class OrgChangeService {
     private static final int STATUS_NORMAL = 1;
     private static final int STATUS_DISABLED = 2;
     private static final int STATUS_REVOKED = 3;
+    /** 任职类型：1 正式 2 兼职 3 借调 4 临时（与 t_user_org.employment_type 一一对应） */
+    private static final int EMP_FORMAL = 1;
+    private static final int EMP_TEMP = 4;
+    /** t_user.user_status：1 正常 2 禁用 3 锁定 */
+    private static final int USER_NORMAL = 1;
+    private static final int USER_LOCKED = 3;
+    /**
+     * 新建账号的初始口令（明文只在这一处出现，落库前过 PwdUtil.encrypt，用户首次登录后自行修改）。
+     * 取值与 CCbsUser 新建 / 重置口令用的默认口令一致，别在两处各编一个。
+     */
+    private static final String INIT_PWD = "123456";
     /** org_code 为层级拼接，每级 3 位，最长 13 位（4 + 3 * 3） */
     private static final int MAX_CODE_LEN = 13;
     private static final int SEQ_LEN = 3;
@@ -521,7 +538,248 @@ public class OrgChangeService {
         return result(batchNo, parentCode);
     }
 
+    /* ================= 任职调整（人员列表行内编辑） ================= */
+
+    /**
+     * 改一条任职：类型 / 开始时间 / 结束时间 / 主职标记 / 备注。
+     * <p>
+     * 与组织变更的区别：不写 t_org_change_batch —— 人员任职变动不是组织结构变更，
+     * 塞进组织台账会让「这个组织是怎么来的」这类追溯变糊。变更靠日志留痕。
+     * <p>
+     * 后端不信任前端的脏检查：五项都跟库里一致时直接 400，避免一次无意义的写。
+     * 主职是「一人一主职」的唯一写入口（库上已无唯一约束 / 触发器）：
+     * 置为主职 → 同一事务里把该人其它在任主职降为兼职；取消主职 → 必须另有在任主职兜底。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> updateUserPost(OrgUserUpdateReq req) {
+        String uoId = requireText(req.getUoId(), "uoId 不能为空");
+        TUserOrg cur = orgDao.queryUserOrg(uoId);
+        if (cur == null) throw err("任职记录不存在：" + uoId);
+
+        Integer type = req.getEmploymentType();
+        if (type == null || type < EMP_FORMAL || type > EMP_TEMP) {
+            throw err("任职类型只能是 1 正式 / 2 兼职 / 3 借调 / 4 临时");
+        }
+        LocalDateTime start = req.getStartTime();
+        if (start == null) throw err("开始时间不能为空");
+        LocalDateTime end = req.getEndTime();
+        if (end != null && !end.isAfter(start)) throw err("结束时间必须晚于开始时间");
+
+        // 备注的 null 语义与 end_time 相反：这里 null = 不改（老前端只提交四项，行为不变），空串 = 清空
+        boolean remarkGiven = req.getRemark() != null;
+        String remark = remarkGiven && StringUtils.hasText(req.getRemark()) ? req.getRemark().trim() : null;
+        if (remark != null && remark.length() > 200) throw err("任职备注不能超过 200 字");
+
+        // 前端没传主职就按库里的原值（老版本只提交三项，行为保持不变）
+        boolean wasPrimary = Boolean.TRUE.equals(cur.getIsPrimary());
+        boolean primary = req.getIsPrimary() == null ? wasPrimary : req.getIsPrimary();
+
+        if (Objects.equals(cur.getEmploymentType(), type)
+                && sameTime(cur.getStartTime(), start)
+                && sameTime(cur.getEndTime(), end)
+                && primary == wasPrimary
+                && (!remarkGiven || Objects.equals(cur.getRemark(), remark))) {
+            throw err("提交值与当前一致，没有需要修改的内容");
+        }
+
+        /*
+         * 主职离任 = 这个人失去唯一的主职任职。只有同人另有在任主职（存量脏数据）时才允许结束这一条。
+         * 正常流程是先把另一条任职设为主职（那条会把这条降为兼职），再来结束它。
+         */
+        boolean endsPrimaryPost = wasPrimary && cur.getEndTime() == null && end != null;
+        if (endsPrimaryPost && orgDao.countOtherActivePrimary(cur.getUserId(), uoId) == 0) {
+            throw err("不能直接结束主职任职：该人将没有在任主职，请先把另一条在任任职设为主职");
+        }
+
+        // 反向同理：把唯一在任主职降为兼职，同样会留下「有任职却无主职」的人
+        if (wasPrimary && !primary && cur.getEndTime() == null && end == null
+                && orgDao.countOtherActivePrimary(cur.getUserId(), uoId) == 0) {
+            throw err("不能直接取消主职：该人没有其他在任主职，请先把另一条任职设为主职");
+        }
+
+        // 已离任的任职不能当主职：主职代表「他现在在哪」，历史任职只留痕
+        if (primary && !wasPrimary && end != null) {
+            throw err("已离任的任职不能设为主职，请先清空结束时间");
+        }
+
+        // 主职转移：先降旧的，再升新的（库上虽无唯一约束，顺序仍按这个来，避免中间态出现两个主职）
+        int demoted = 0;
+        if (primary && !wasPrimary) {
+            demoted = orgDao.clearOtherPrimary(cur.getUserId(), uoId);
+        }
+
+        orgDao.updateUserPost(uoId, type, start, end, primary);
+        // 备注单独写：那条语句里 null = 清空，与上面四项的 null 语义不同，不能并进去
+        if (remarkGiven) orgDao.updateUserPostRemark(uoId, remark);
+        log.info("任职调整 uoId={} user={} org={} type={} start={} end={} primary={} demoted={} remarkGiven={} operator={}",
+                uoId, cur.getUserId(), cur.getOrgCode(), type, start, end, primary, demoted, remarkGiven, req.getOperator());
+
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("uoId", uoId);
+        m.put("isPrimary", primary);
+        m.put("demoted", demoted);
+        return m;
+    }
+
+    /* ================= 新增人员（人员列表「+」） ================= */
+
+    /**
+     * 在某个组织下新增一名人员：工号在 t_user 里没有就顺手建账号，然后插一条任职。
+     * <p>
+     * 唯一性只有一条口径：t_user_org.id = userId|orgCode 已存在就拒绝 ——
+     * 这是主键，不是业务判断，所以「在任」和「已离任」都会挡下来（历史任职同样占着这个 id，
+     * 想再回来只能把那条的 end_time 清空，而不是插一条新的）。
+     * <p>
+     * 账号是主数据：工号已存在时一律沿用库里的姓名/生日，不用本次提交的值覆盖。
+     * 主职沿用 updateUserPost 的口径（置为主职就把该人其它在任主职降为兼职），
+     * 但不写 t_org_change_batch —— 人员任职变动不是组织结构变更。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> createUserPost(OrgUserCreateReq req) {
+        String orgCode = requireText(req.getOrgCode(), "orgCode 不能为空");
+        TOrg org = mustGet(orgCode);
+        // 与「新建下级」同一口径：停用 = 冻结、撤销 = 终态，都不接收新人
+        if (isRevoked(org)) throw err("已撤销的组织不能新增人员");
+        if (isDisabled(org)) throw err("已停用的组织不能新增人员，请先启用");
+
+        String userId = requireText(req.getUserId(), "工号不能为空");
+        if (!userId.matches("\\d{6}")) throw err("工号必须是 6 位数字（与 HR 工号一致）");
+        int type = req.getEmploymentType() == null ? EMP_FORMAL : req.getEmploymentType();
+        if (type < EMP_FORMAL || type > EMP_TEMP) {
+            throw err("任职类型只能是 1 正式 / 2 兼职 / 3 借调 / 4 临时");
+        }
+        // mobile 列是 HR 口径的 8 位生日（yyyyMMdd），不是手机号；填了就必须是这个形态
+        String mobile = StringUtils.hasText(req.getMobile()) ? req.getMobile().trim() : null;
+        if (mobile != null && !mobile.matches("\\d{8}")) {
+            throw err("出生日期应为 8 位数字（yyyyMMdd），留空则不填");
+        }
+        LocalDateTime start = req.getStartTime() == null ? LocalDateTime.now() : req.getStartTime();
+
+        // ① 同一组织下只能有一条任职：id 就是主键，撞了直接给「用户已存在」
+        String uoId = userId + "|" + orgCode;
+        TUserOrg exists = orgDao.queryUserOrg(uoId);
+        if (exists != null) {
+            throw err(exists.getEndTime() == null
+                    ? "用户已存在"
+                    : "用户已存在：该工号在此组织下有一条已离任的历史任职（"
+                    + exists.getEndTime().toLocalDate() + "），不能重复添加");
+        }
+
+        // ② 账号：没有才建，有就沿用（不覆盖姓名 / 生日 / 状态 / 备注，也不重置口令）
+        TUser user = orgDao.queryUser(userId);
+        boolean userCreated = false;
+        if (user == null) {
+            String name = requireText(req.getUserName(), "姓名不能为空");
+            if (name.length() > 50) throw err("姓名不能超过 50 字");
+            int status = req.getUserStatus() == null ? USER_NORMAL : req.getUserStatus();
+            if (status < USER_NORMAL || status > USER_LOCKED) {
+                throw err("账号状态只能是 1 正常 / 2 禁用 / 3 锁定");
+            }
+            String userRemark = StringUtils.hasText(req.getUserRemark()) ? req.getUserRemark().trim() : "组织架构新增";
+            if (userRemark.length() > 500) throw err("账号备注不能超过 500 字");
+            user = new TUser();
+            user.setUserId(userId);
+            user.setUserName(name);
+            user.setMobile(mobile);
+            user.setUserStatus(status);
+            user.setPwd(PwdUtil.encrypt(INIT_PWD));
+            user.setRemark(userRemark);
+            orgDao.insertUser(user);
+            userCreated = true;
+        }
+
+        // ③ 主职：没显式指定时按「他还没有主职」推断，避免悄悄把别人已有的主职降掉
+        boolean hasOtherPrimary = orgDao.countOtherActivePrimary(userId, uoId) > 0;
+        boolean primary = req.getIsPrimary() == null ? !hasOtherPrimary : req.getIsPrimary();
+        if (!primary && !hasOtherPrimary) {
+            // 有在任任职却一条主职都没有，是这套模型不允许的状态
+            throw err("该人还没有主职任职，本次任职必须设为主职");
+        }
+        // 与 updateUserPost 同一顺序：先降旧的、再插新的，事务内不出现两条主职
+        int demoted = primary && hasOtherPrimary ? orgDao.clearOtherPrimary(userId, uoId) : 0;
+
+        TUserOrg post = new TUserOrg();
+        post.setUoId(uoId);
+        post.setUserId(userId);
+        post.setOrgCode(orgCode);
+        post.setIsPrimary(primary);
+        post.setEmploymentType(type);
+        post.setStartTime(start);
+        post.setRemark(StringUtils.hasText(req.getRemark()) ? req.getRemark().trim() : null);
+        orgDao.insertUserOrg(post);
+
+        log.info("新增人员 user={} org={} type={} start={} primary={} userCreated={} demoted={} operator={}",
+                userId, orgCode, type, start, primary, userCreated, demoted, req.getOperator());
+
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("uoId", uoId);
+        m.put("userId", userId);
+        m.put("userName", user.getUserName());
+        m.put("userCreated", userCreated);
+        m.put("isPrimary", primary);
+        m.put("demoted", demoted);
+        // 只有刚建的账号才有初始口令，已有账号绝不重置 —— 前端据此提示
+        if (userCreated) m.put("initPwd", INIT_PWD);
+        return m;
+    }
+
     /* ================= 内部工具 ================= */
+
+    /* ================= 人员资料（t_user 主数据） ================= */
+
+    /**
+     * 改账号主数据：姓名 / 出生日期 / 账号状态 / 备注。
+     * <p>
+     * 与 updateUserPost 的分工：那条管「他挂在哪个组织、什么任职类型」，这条管「他是谁」。
+     * 姓名改完，人员列表（t_user join t_user_org）与字母索引栏会一起跟着变，
+     * 首字母是库函数 py_initial 现算的，不需要额外维护缓存列。
+     * <p>
+     * 与其它更新接口同一口径：四项都跟库里一致时直接 400，不做无意义的写。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> updateUserProfile(OrgUserProfileReq req) {
+        String userId = requireText(req.getUserId(), "工号不能为空");
+        TUser cur = orgDao.queryUser(userId);
+        if (cur == null) throw err("账号不存在：" + userId);
+
+        String name = requireText(req.getUserName(), "姓名不能为空").trim();
+        if (name.length() > 50) throw err("姓名不能超过 50 字");
+        // mobile 列是 HR 口径的 8 位生日（yyyyMMdd），不是手机号
+        String mobile = StringUtils.hasText(req.getMobile()) ? req.getMobile().trim() : null;
+        if (mobile != null && !mobile.matches("\\d{8}")) {
+            throw err("出生日期应为 8 位数字（yyyyMMdd），留空则不填");
+        }
+        int status = req.getUserStatus() == null ? cur.getUserStatus() : req.getUserStatus();
+        if (status < USER_NORMAL || status > USER_LOCKED) {
+            throw err("账号状态只能是 1 正常 / 2 禁用 / 3 锁定");
+        }
+        String remark = StringUtils.hasText(req.getRemark()) ? req.getRemark().trim() : null;
+        if (remark != null && remark.length() > 500) throw err("备注不能超过 500 字");
+
+        if (Objects.equals(cur.getUserName(), name)
+                && Objects.equals(cur.getMobile(), mobile)
+                && Objects.equals(cur.getUserStatus(), status)
+                && Objects.equals(cur.getRemark(), remark)) {
+            throw err("提交值与当前一致，没有需要修改的内容");
+        }
+
+        TUser upd = new TUser();
+        upd.setUserId(userId);
+        upd.setUserName(name);
+        upd.setMobile(mobile);
+        upd.setUserStatus(status);
+        upd.setRemark(remark);
+        orgDao.updateUser(upd);
+        log.info("人员资料更新 user={} name={} status={} operator={}", userId, name, status, req.getOperator());
+
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("userId", userId);
+        m.put("userName", name);
+        m.put("mobile", mobile);
+        m.put("userStatus", status);
+        m.put("remark", remark);
+        return m;
+    }
 
     private TOrg mustGet(String code) {
         TOrg org = orgDao.queryOrg(code);
@@ -535,6 +793,12 @@ public class OrgChangeService {
 
     private boolean isDisabled(TOrg org) {
         return org.getOrgStatus() != null && org.getOrgStatus() == STATUS_DISABLED;
+    }
+
+    /** 库里的时间只到秒，前端也只到分钟；比较前抹掉纳秒，免得 10:00:00.123 与 10:00:00 判成不同 */
+    private boolean sameTime(LocalDateTime a, LocalDateTime b) {
+        if (a == null || b == null) return a == null && b == null;
+        return a.withNano(0).equals(b.withNano(0));
     }
 
     private void checkType(Integer type) {

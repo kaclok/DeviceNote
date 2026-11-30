@@ -7,11 +7,15 @@ import {Singleton} from "@/framework/services/Singleton.js"
 import {ElMessage} from "element-plus"
 import {notifyError} from "@/framework/services/net/NwCodeMap.js"
 
+// 显式给名字：布局层的 <keep-alive :include> 按名字命中，文件名推断不可靠
+defineOptions({name: 'orgInfo'})
+
 /**
  * 组织信息（当前选中组织的属性编辑）
  *
- * 上级组织只读：调整上级要重算整棵子树的全称，走「移动」按钮 + /x/org/move 的独立流程，
- * 这里只改名称 / 类型 / 排序 / 备注。保存只提交真正变过的字段（后端收到 null 视为「不动」，
+ * 上级组织只读：调整上级要重算整棵子树的全称，走「操作 → 移动」菜单 + /x/org/move 的独立流程；
+ * 组织名称同样只读（更名是「重算子树全称」的独立流程，走「操作 → 更名」）。
+ * 这里只改类型 / 排序 / 备注。保存只提交真正变过的字段（后端收到 null 视为「不动」，
  * 一个字段都没变会直接报错，脏检查必须在前端做完）。
  */
 const sys = Singleton.getInstance(SysX)
@@ -19,12 +23,8 @@ const {currentOrg, parentName, loadOrgs} = OrgStore
 
 const editFormRef = ref()
 const saving = ref(false)
-const editForm = ref({orgName: '', sortNo: 0, orgType: 2, remark: ''})
+const editForm = ref({sortNo: 0, orgType: 2, remark: ''})
 const editRules = {
-    orgName: [
-        {required: true, message: '请输入组织名称', trigger: 'blur'},
-        {max: 60, message: '名称不超过 60 个字', trigger: 'blur'},
-    ],
     orgType: [{required: true, message: '请选择组织类型', trigger: 'change'}],
 }
 
@@ -35,11 +35,10 @@ const editRules = {
 function resetEdit() {
     const o = currentOrg.value
     if (!o) {
-        editForm.value = {orgName: '', sortNo: 0, orgType: 2, remark: ''}
+        editForm.value = {sortNo: 0, orgType: 2, remark: ''}
         return
     }
     editForm.value = {
-        orgName: o.orgName || '',
         sortNo: o.sortNo ?? 0,
         orgType: o.orgType ?? 2,
         remark: o.remark || '',
@@ -56,14 +55,9 @@ function saveEdit() {
         const o = currentOrg.value
         if (!o) return
         const f = editForm.value
-        const name = f.orgName.trim()
 
         const updateBody = {orgCode: o.orgCode}
         let dirty = false
-        if (name && name !== o.orgName) {
-            updateBody.orgName = name
-            dirty = true
-        }
         if (f.orgType !== o.orgType) {
             updateBody.orgType = f.orgType
             dirty = true
@@ -99,8 +93,10 @@ function saveEdit() {
 <template>
     <div class="tab-pane">
         <el-form ref="editFormRef" :model="editForm" :rules="editRules" label-width="96px" class="edit-form">
-            <el-form-item label="组织名称" prop="orgName">
-                <el-input v-model="editForm.orgName" maxlength="60" placeholder="请输入组织名称"/>
+            <!-- 名称只读：更名是「重算整棵子树全称 + 记批次」的独立流程，走组织名旁的「操作」菜单 -->
+            <el-form-item label="组织名称">
+                <el-input :model-value="currentOrg.orgName" disabled/>
+                <div class="form-tip">更名请用组织名旁的「操作」菜单 → 更名（需一并重算整棵子树的全称）</div>
             </el-form-item>
             <el-form-item label="组织编码">
                 <el-input :model-value="currentOrg.orgCode" disabled/>
@@ -108,7 +104,7 @@ function saveEdit() {
             </el-form-item>
             <el-form-item label="上级组织">
                 <el-input :model-value="parentName" disabled/>
-                <div class="form-tip">调整上级请用标题行右侧的「移动」（需一并重算整棵子树的全称）</div>
+                <div class="form-tip">调整上级请用组织名旁的「操作」菜单 → 移动（需一并重算整棵子树的全称）</div>
             </el-form-item>
             <el-form-item label="显示排序">
                 <el-input-number v-model="editForm.sortNo" :min="0" :max="9999"
@@ -125,7 +121,7 @@ function saveEdit() {
                           show-word-limit placeholder="选填"/>
             </el-form-item>
             <el-form-item label="组织全称">
-                <el-input :model-value="currentOrg.orgFullName" type="textarea" readonly
+                <el-input :model-value="currentOrg.orgFullName" type="textarea" disabled
                           :autosize="{minRows: 1}" resize="none"/>
             </el-form-item>
             <el-form-item label="状态">

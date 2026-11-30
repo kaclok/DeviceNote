@@ -2,6 +2,8 @@ package com.smlj.singledevice_note.logic.controller;
 
 import com.smlj.singledevice_note.core.o.to.Result;
 import com.smlj.singledevice_note.org.o.TOrg;
+import com.smlj.singledevice_note.org.o.TUser;
+import com.smlj.singledevice_note.org.o.TUserOrg;
 import com.smlj.singledevice_note.org.o.req.OrgCreateReq;
 import com.smlj.singledevice_note.org.o.req.OrgMergeReq;
 import com.smlj.singledevice_note.org.o.req.OrgMoveReq;
@@ -10,6 +12,9 @@ import com.smlj.singledevice_note.org.o.req.OrgSortReq;
 import com.smlj.singledevice_note.org.o.req.OrgSplitReq;
 import com.smlj.singledevice_note.org.o.req.OrgStatusReq;
 import com.smlj.singledevice_note.org.o.req.OrgUpdateReq;
+import com.smlj.singledevice_note.org.o.req.OrgUserCreateReq;
+import com.smlj.singledevice_note.org.o.req.OrgUserProfileReq;
+import com.smlj.singledevice_note.org.o.req.OrgUserUpdateReq;
 import com.smlj.singledevice_note.org.service.OrgChangeService;
 import com.smlj.singledevice_note.org.service.OrgService;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -22,6 +27,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -40,26 +46,6 @@ public class CUserOrg {
     private final OrgChangeService orgChangeService;
 
     /* ================= 查询 ================= */
-
-    /**
-     * 子组织列表。
-     * is_direct_children = true（默认）→ 只要直接下级；
-     * is_direct_children = false       → 以该 org_code 为根的全部后代（子、孙……任意层级）。
-     * 实现走闭包表 t_org_relation，一条 join 出结果，不做递归。
-     * 返回按层级分层、层内按 sort_no 排序，父节点一定排在其子节点之前。
-     */
-    @GetMapping("/org/children")
-    public Result<List<TOrg>> children(
-            @RequestParam("org_code") String orgCode,
-            @RequestParam(value = "is_direct_children", defaultValue = "true") boolean isDirectChildren) {
-        try {
-            if (orgCode == null || orgCode.isBlank()) return Result.fail("org_code 不能为空");
-            return Result.success(orgService.queryChildren(orgCode.trim(), isDirectChildren));
-        } catch (Exception e) {
-            log.error("查询子组织失败 org_code={} is_direct_children={}", orgCode, isDirectChildren, e);
-            return Result.fail(e.getMessage());
-        }
-    }
 
     /**
      * 直系子组织列表（分页）。
@@ -123,15 +109,17 @@ public class CUserOrg {
             @RequestParam(value = "is_direct", defaultValue = "true") boolean isDirect,
             @RequestParam(value = "is_need_history", defaultValue = "true") boolean isNeedHistory,
             @RequestParam(value = "kw", required = false) String kw,
+            @RequestParam(value = "initial", required = false) String initial,
             @RequestParam(value = "pageNo", required = false) Integer pageNo,
             @RequestParam(value = "pageSize", required = false) Integer pageSize) {
         try {
             if (orgCode == null || orgCode.isBlank()) return Result.fail("org_code 不能为空");
             return Result.success(orgService.queryUsersPage(
-                    orgCode.trim(), isDirect, isNeedHistory, kw == null ? null : kw.trim(), pageNo, pageSize));
+                    orgCode.trim(), isDirect, isNeedHistory, kw == null ? null : kw.trim(),
+                    initial, pageNo, pageSize));
         } catch (Exception e) {
-            log.error("查询组织人员失败 org_code={} is_direct={} is_need_history={} kw={}",
-                    orgCode, isDirect, isNeedHistory, kw, e);
+            log.error("查询组织人员失败 org_code={} is_direct={} is_need_history={} kw={} initial={}",
+                    orgCode, isDirect, isNeedHistory, kw, initial, e);
             return Result.fail(e.getMessage());
         }
     }
@@ -166,6 +154,29 @@ public class CUserOrg {
     }
 
     /**
+     * 检测组织编码是否已被占用：新建组织页编码框的「检测」按钮用。
+     * 与 /user/exists 同一思路：编码没人用是合法结果，一律 200 + exists，不拿 /org/create
+     * 的「编码已存在」400 来判别。存在时回组织名与状态（已撤销的组织不在树里，但编码同样占着）。
+     */
+    @GetMapping("/org/code-exists")
+    public Result<Map<String, Object>> orgCodeExists(@RequestParam("org_code") String orgCode) {
+        String code = orgCode == null ? "" : orgCode.trim();
+        if (code.isEmpty()) return Result.fail(400, "org_code 不能为空");
+        try {
+            TOrg o = orgService.queryOrg(code);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("exists", o != null);
+            if (o != null) {
+                m.put("orgName", o.getOrgName());
+                m.put("orgStatus", o.getOrgStatus());
+            }
+            return Result.success(m);
+        } catch (Exception e) {
+            return fail("检测组织编码失败", e);
+        }
+    }
+
+    /**
      * 组织属性更新：更名 / 调整 sort_no / 调整 org_type / 改备注。
      * 只传要改的字段；改名会重算整棵子树的 org_full_name，批次类型记 RENAME，否则记 UPDATE。
      */
@@ -175,6 +186,134 @@ public class CUserOrg {
             return Result.success(orgChangeService.update(req));
         } catch (Exception e) {
             return fail("更新组织失败", e);
+        }
+    }
+
+    /**
+     * 任职调整（人员列表行内编辑 / 人员资料「账号信息」页签）：类型 / 开始时间 / 结束时间 / 主职 / 备注。
+     * 一条 = 一条 t_user_org（uoId 定位），不动 org_code，也不记组织变更批次。
+     * endTime 传 null 表示改回「在任」；isPrimary / remark 传 null 表示不改，remark 传空串表示清空。
+     * 主职置 true 会把该人其它在任主职降为兼职；取消 / 结束唯一主职会被服务层拒绝。
+     */
+    @PostMapping("/org/user/update")
+    public Result<Map<String, Object>> updateUserPost(@RequestBody OrgUserUpdateReq req) {
+        try {
+            return Result.success(orgChangeService.updateUserPost(req));
+        } catch (Exception e) {
+            return fail("更新任职失败", e);
+        }
+    }
+
+    /**
+     * 新增人员：在 orgCode 下给 userId 建一条任职；工号在 t_user 里不存在时连带建账号（初始口令 123456）。
+     * 工号 + 组织已经有一条任职（含历史）时返回 400「用户已存在」。
+     * 返回 {uoId, userId, userName, userCreated, isPrimary, demoted, initPwd?}。
+     */
+    @PostMapping("/org/user/create")
+    public Result<Map<String, Object>> createUserPost(@RequestBody OrgUserCreateReq req) {
+        try {
+            return Result.success(orgChangeService.createUserPost(req));
+        } catch (Exception e) {
+            return fail("新增人员失败", e);
+        }
+    }
+
+    /* ================= 人员资料（t_user 主数据） ================= */
+
+    /**
+     * 人员资料详情：t_user 那一行（工号 / 姓名 / 出生日期 / 账号状态 / 备注 + 几个时间戳）。
+     * 口令哈希不外发（OrgService 里置空），编辑页也不提供改口令 —— 那是独立的重置流程。
+     */
+    @GetMapping("/user/get")
+    public Result<TUser> userGet(@RequestParam("user_id") String userId) {
+        try {
+            if (userId == null || userId.isBlank()) return Result.fail("user_id 不能为空");
+            TUser u = orgService.queryUserProfile(userId.trim());
+            if (u == null) return Result.fail("账号不存在：" + userId.trim());
+            return Result.success(u);
+        } catch (Exception e) {
+            log.error("查询人员资料失败 user_id={}", userId, e);
+            return Result.fail(e.getMessage());
+        }
+    }
+
+    /**
+     * 检测工号在 t_user 里有没有账号：新增人员页工号框后面的「检测」按钮用。
+     * 不是错误场景（不存在是合法结果），所以一律 200 + `exists`，不要用 /user/get 的「账号不存在」失败来判别。
+     * 存在时顺带回姓名 / 账号状态 / 名下任职数（含历史），用来让人确认「是这个人」再提交。
+     */
+    @GetMapping("/user/exists")
+    public Result<Map<String, Object>> userExists(@RequestParam("user_id") String userId) {
+        String uid = userId == null ? "" : userId.trim();
+        if (uid.isEmpty()) return Result.fail(400, "user_id 不能为空");
+        try {
+            TUser u = orgService.queryUserProfile(uid);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("exists", u != null);
+            if (u != null) {
+                m.put("userId", u.getUserId());
+                m.put("userName", u.getUserName());
+                m.put("userStatus", u.getUserStatus());
+                m.put("postCount", orgService.queryUserPosts(uid).size());
+            }
+            return Result.success(m);
+        } catch (Exception e) {
+            return fail("检测工号失败", e);
+        }
+    }
+
+    /**
+     * 检测某工号是否已在某组织下有任职（含历史）：编辑人员「新增任职」页的「检测」按钮用。
+     * 与 /user/exists 同一思路：没有任职是合法结果，一律 200 + exists，不拿 /org/user/create
+     * 的 400「用户已存在」来判别。存在时回这条任职的在任状态与主职标记，方便提示里说清。
+     */
+    @GetMapping("/user/post-exists")
+    public Result<Map<String, Object>> userPostExists(@RequestParam("user_id") String userId,
+                                                      @RequestParam("org_code") String orgCode) {
+        String uid = userId == null ? "" : userId.trim();
+        String code = orgCode == null ? "" : orgCode.trim();
+        if (uid.isEmpty() || code.isEmpty()) return Result.fail(400, "user_id 与 org_code 不能为空");
+        try {
+            TUserOrg uo = orgService.queryUserOrg(uid, code);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("exists", uo != null);
+            if (uo != null) {
+                m.put("endTime", uo.getEndTime());
+                m.put("isPrimary", Boolean.TRUE.equals(uo.getIsPrimary()));
+            }
+            return Result.success(m);
+        } catch (Exception e) {
+            return fail("检测任职失败", e);
+        }
+    }
+
+    /**
+     * 某个工号的全部任职（含历史与跨部门兼岗），人员资料页「账号信息」页签用。
+     * 编辑模式下这一页可改主职 / 任职类型 / 结束时间 / 备注，保存走 /org/user/update 逐条提交；
+     * 开始时间与所属组织在这里只读（调岗走组织移动，不靠改任职）。
+     */
+    @GetMapping("/user/orgs")
+    public Result<List<TUserOrg>> userOrgs(@RequestParam("user_id") String userId) {
+        try {
+            if (userId == null || userId.isBlank()) return Result.fail("user_id 不能为空");
+            return Result.success(orgService.queryUserPosts(userId.trim()));
+        } catch (Exception e) {
+            log.error("查询人员任职失败 user_id={}", userId, e);
+            return Result.fail(e.getMessage());
+        }
+    }
+
+    /**
+     * 编辑人员资料：姓名 / 出生日期 / 账号状态 / 备注。
+     * 与 /org/user/update（任职调整）分工不同：这里改「他是谁」，那里改「他挂在哪个组织」，
+     * 两者都不写组织变更批次。工号是主键，不在这里改。
+     */
+    @PostMapping("/user/update")
+    public Result<Map<String, Object>> userUpdate(@RequestBody OrgUserProfileReq req) {
+        try {
+            return Result.success(orgChangeService.updateUserProfile(req));
+        } catch (Exception e) {
+            return fail("更新人员资料失败", e);
         }
     }
 

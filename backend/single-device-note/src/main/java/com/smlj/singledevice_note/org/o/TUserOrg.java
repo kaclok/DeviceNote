@@ -25,6 +25,8 @@ public class TUserOrg {
     private String orgCode;
     /** 任职组织名称 */
     private String orgName;
+    /** 任职组织全称（层级全路径，列表里做主职提示 / 组织列 tooltip 用） */
+    private String orgFullName;
     /** 是否主组织 */
     private Boolean isPrimary;
     /** 任职类型：1 正式 2 兼职 3 借调 4 临时 */
@@ -33,4 +35,8 @@ public class TUserOrg {
     private LocalDateTime startTime;
     /** 任职结束时间；null = 在任。带历史任职时用它区分是否已离岗 */
     private LocalDateTime endTime;
+    /** 姓名拼音首字母（A~Z，非汉字为 #），由库函数 py_initial 算好带出来，前端字母索引栏用 */
+    private String nameInitial;
+    /** 任职备注（新增人员时可填；列表不展示） */
+    private String remark;
 }

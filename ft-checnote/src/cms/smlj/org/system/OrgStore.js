@@ -16,6 +16,12 @@ const state = reactive({
     rows: [],
     loading: false,
     selectedCode: '',
+    // 最后一个页签路由：表单页（新建/更名/移动/新增人员）取消或提交后回到这里，
+    // 深链直接进表单页时也靠它兜底，比 router.back() 稳（历史里可能没有上一页）
+    lastTabPath: '/home/info',
+    // 新增人员 / 改人员姓名成功后置 true：人员列表被 keep-alive 缓存，切回来时靠它把页码拉回第 1 页
+    // （行序按主职 / 姓名拼音，人可能不在当前页），消费一次就清掉
+    usersBackToFirst: false,
 })
 
 // 平表 → 树：父缺失（脏父值）时降级为根，保证节点不丢；同级按 sort_no 排，再按编码稳定
@@ -79,6 +85,56 @@ function selectOrg(code) {
     if (code !== state.selectedCode) state.selectedCode = code
 }
 
+/* ---------------- 旧快照 / 树定位 ---------------- */
+
+/**
+ * 组织编码规则：上级编码 + 3 位序号，最长 13 位。
+ * 新建时「编码会多 3 位」要卡上限，移动不改编码所以不卡。
+ */
+const CODE_MAX_LEN = 13
+
+/**
+ * 构造「可选上级」树（新建 / 移动共用一份，字段口径不散）。
+ * @param excludeCode 连同整棵子树一起剔除：移动时要排除自己，否则会成环
+ * @param checkDepth  是否按「编码会多 3 位」卡层级上限：只有新建才需要
+ */
+function parentOptions({excludeCode = '', checkDepth = false} = {}) {
+    const walk = list => list
+        .filter(o => !excludeCode || o.orgCode !== excludeCode)
+        .map(o => ({
+            value: o.orgCode,
+            label: o.orgName,
+            fullName: o.orgFullName || '',
+            disabled: o.orgStatus !== 1 || (checkDepth && o.orgCode.length + 3 > CODE_MAX_LEN),
+            children: walk(o.children ?? []),
+        }))
+    return walk(orgTree.value)
+}
+
+// 树的命令式 API 由布局层（home.vue）挂载时注入：表单页是独立路由组件，
+// 拿不到 OrgTree 的 ref，只能把「清筛选 / 展开定位」这两个动作转交出去。
+// 用 Object.assign 就地改这个对象，导出的引用才不会失效
+const treeApi = {clearFilter() {}, reveal() {}}
+
+function bindTree(api) {
+    Object.assign(treeApi, api)
+}
+
+/** 表单页取消 / 提交后的落脚点 */
+function backPath() {
+    return state.lastTabPath || '/home/info'
+}
+
+/**
+ * 表单页要操作的组织：优先用 URL 上的 ?org=<code>（刷新 / 分享回来时靠它还原），
+ * 其次当前选中项。命中就直接改选中，让概要行与表单看到的是同一个组织。
+ */
+function orgForForm(code) {
+    const c = String(code || '')
+    if (c && c !== state.selectedCode && state.rows.some(o => o.orgCode === c)) selectOrg(c)
+    return currentOrg.value
+}
+
 export const OrgStore = {
     state,
     orgTree,
@@ -86,4 +142,9 @@ export const OrgStore = {
     parentName,
     loadOrgs,
     selectOrg,
+    parentOptions,
+    bindTree,
+    backPath,
+    orgForForm,
+    treeApi,
 }

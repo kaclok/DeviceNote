@@ -4,6 +4,7 @@ import com.baomidou.dynamic.datasource.annotation.DS;
 import com.smlj.singledevice_note.org.o.TOrg;
 import com.smlj.singledevice_note.org.o.TOrgChangeBatch;
 import com.smlj.singledevice_note.org.o.TOrgChangeRelation;
+import com.smlj.singledevice_note.org.o.TUser;
 import com.smlj.singledevice_note.org.o.TUserOrg;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -42,11 +43,12 @@ public interface OrgDao {
      */
     List<TOrg> queryChildOrgsForSort(@Param("org_code") String orgCode);
 
-    /** 与 queryUsersPage 同一条件，只取一页（limit/offset） */
+    /** 与 queryUsersPage 同一条件，只取一页（limit/offset）；initial 为姓名首字母（A~Z / # / null=不筛） */
     List<TUserOrg> queryUsersPage(@Param("org_code") String orgCode,
                                   @Param("is_direct") boolean isDirect,
                                   @Param("is_need_history") boolean isNeedHistory,
                                   @Param("kw") String kw,
+                                  @Param("initial") String initial,
                                   @Param("offset") int offset,
                                   @Param("page_size") int pageSize);
 
@@ -54,7 +56,24 @@ public interface OrgDao {
     int countUsers(@Param("org_code") String orgCode,
                    @Param("is_direct") boolean isDirect,
                    @Param("is_need_history") boolean isNeedHistory,
-                   @Param("kw") String kw);
+                   @Param("kw") String kw,
+                   @Param("initial") String initial);
+
+    /** 单条任职（人员列表行内编辑的基线：拿它比对改了什么、判主职离任） */
+    TUserOrg queryUserOrg(@Param("uo_id") String uoId);
+
+    /**
+     * 某个工号的全部任职（含历史、含跨部门的兼岗），人员资料页「账号信息」用。
+     * 与人员列表同一份列口径（userOrgSelect），排序：在任优先 → 主职优先 → 开始时间倒序。
+     */
+    List<TUserOrg> queryUserPosts(@Param("user_id") String userId);
+
+    /** 账号主数据（新增人员时判断「工号是否已存在」，存在就沿用、不覆盖） */
+    TUser queryUser(@Param("user_id") String userId);
+
+    /** 该人除本条之外的在任主职数；为 0 说明这条是唯一主职，不能直接结束 */
+    int countOtherActivePrimary(@Param("user_id") String userId,
+                                @Param("uo_id") String uoId);
 
     TOrg queryOrg(@Param("org_code") String orgCode);
 
@@ -108,6 +127,51 @@ public interface OrgDao {
 
     /** 全量重建闭包表：调库里的 rebuild_org_relation()，不在 Java 侧复制一份递归逻辑 */
     int rebuildRelation();
+
+    /* ================= 任职写入 ================= */
+
+    /**
+     * 只改任职四项（类型 / 开始 / 结束 / 主职）。
+     * ⚠️ 不能沿用 updateOrg 那种「非 null 才拼」的 &lt;set&gt;：这里 end_time 传 null 的语义是
+     * 「改回在任」，要显式把列写成 null，否则「取消离任」永远做不到。
+     */
+    int updateUserPost(@Param("uo_id") String uoId,
+                       @Param("employment_type") Integer employmentType,
+                       @Param("start_time") LocalDateTime startTime,
+                       @Param("end_time") LocalDateTime endTime,
+                       @Param("is_primary") Boolean isPrimary);
+
+    /**
+     * 只改任职备注（人员资料「账号信息」页签里可改的那一列）。
+     * 单开一条语句而不是塞进 updateUserPost：备注的「null = 不改」语义和 end_time 的
+     * 「null = 清空」正好相反，同一条 SQL 里混着两种 null 语义最容易改出事故。
+     * 备注传 null 即清空（调用方已把空串归一成 null）。
+     */
+    int updateUserPostRemark(@Param("uo_id") String uoId,
+                             @Param("remark") String remark);
+
+    /**
+     * 把某人在其它在任任职上的主职标记清掉（主职转移的前半步）。
+     * 库上已没有「一人一主职」的唯一约束（11-28 重建后全丢），只能靠这条 + updateUserPost 成对执行。
+     * 只动在任（end_time is null）的记录，历史任职的 is_primary 保持原样留痕。
+     */
+    int clearOtherPrimary(@Param("user_id") String userId,
+                          @Param("uo_id") String uoId);
+
+    /**
+     * 新增人员用的两笔写入：t_user 建账号（pwd 必须是密文）+ t_user_org 建任职。
+     * 任职主键由服务层显式给（user_id|org_code）—— 库上该列的默认值是 gen_random_uuid()，
+     * 不显式写就会破坏「id = user|org」这个全库不变量。
+     */
+    int insertUser(TUser user);
+
+    /**
+     * 人员资料（t_user 主数据）更新：姓名 / 出生日期 / 账号状态 / 备注。
+     * 口令不在这里改（有独立重置流程），工号是主键也不动。
+     */
+    int updateUser(TUser user);
+
+    int insertUserOrg(TUserOrg post);
 
     /* ================= 合并 / 拆分的人员迁移 ================= */
 

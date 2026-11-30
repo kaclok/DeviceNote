@@ -65,6 +65,61 @@ class SysX {
         })
     }
 
+    /** 人员资料（t_user）：编辑人员页回显 */
+    async getUserProfile(paras, signal, onBefore, onAfter) {
+        onBefore?.()
+        ApiX.getUserProfile(paras, signal).then(succ => {
+            onAfter?.(true, succ.data)
+        }).catch(fail => {
+            if (isCanceled(fail)) return
+            onAfter?.(false, fail)
+        })
+    }
+
+    /** 检测工号是否已有账号：新增人员页工号框的「检测」按钮 */
+    async checkUserExists(paras, signal, onBefore, onAfter) {
+        onBefore?.()
+        ApiX.checkUserExists(paras, signal).then(succ => {
+            onAfter?.(true, succ.data)
+        }).catch(fail => {
+            if (isCanceled(fail)) return
+            onAfter?.(false, fail)
+        })
+    }
+
+    /** 检测工号在某组织下是否已有任职（含历史）：编辑人员「新增任职」页的「检测」按钮 */
+    async checkUserPostExists(paras, signal, onBefore, onAfter) {
+        onBefore?.()
+        ApiX.checkUserPostExists(paras, signal).then(succ => {
+            onAfter?.(true, succ.data)
+        }).catch(fail => {
+            if (isCanceled(fail)) return
+            onAfter?.(false, fail)
+        })
+    }
+
+    /** 检测组织编码是否已被占用：新建组织页编码框的「检测」按钮 */
+    async checkOrgCodeExists(paras, signal, onBefore, onAfter) {
+        onBefore?.()
+        ApiX.checkOrgCodeExists(paras, signal).then(succ => {
+            onAfter?.(true, succ.data)
+        }).catch(fail => {
+            if (isCanceled(fail)) return
+            onAfter?.(false, fail)
+        })
+    }
+
+    /** 该工号的全部任职（含历史 / 兼岗）：人员资料页「任职列表」页签 */
+    async getUserPosts(paras, signal, onBefore, onAfter) {
+        onBefore?.()
+        ApiX.getUserPosts(paras, signal).then(succ => {
+            onAfter?.(true, succ.data)
+        }).catch(fail => {
+            if (isCanceled(fail)) return
+            onAfter?.(false, fail)
+        })
+    }
+
     /* ---------------- 变更 ---------------- */
 
     async createOrg(paras, signal, onBefore, onAfter) {
@@ -125,6 +180,39 @@ class SysX {
     async sortOrgs(paras, signal, onBefore, onAfter) {
         onBefore?.()
         ApiX.sortOrgs(paras, signal).then(succ => {
+            onAfter?.(true, succ.data)
+        }).catch(fail => {
+            if (isCanceled(fail)) return
+            onAfter?.(false, fail)
+        })
+    }
+
+    /** 任职调整（人员列表行内编辑）：类型 / 开始 / 结束时间，endTime 传 null 表示改回在任 */
+    async updateUserPost(paras, signal, onBefore, onAfter) {
+        onBefore?.()
+        ApiX.updateUserPost(paras, signal).then(succ => {
+            onAfter?.(true, succ.data)
+        }).catch(fail => {
+            if (isCanceled(fail)) return
+            onAfter?.(false, fail)
+        })
+    }
+
+    /** 新增任职（与新增人员同一个接口）：编辑模式工号必然已有账号，沿用原账号只加一条任职 */
+    async createUserPost(paras, signal, onBefore, onAfter) {
+        onBefore?.()
+        ApiX.createUserPost(paras, signal).then(succ => {
+            onAfter?.(true, succ.data)
+        }).catch(fail => {
+            if (isCanceled(fail)) return
+            onAfter?.(false, fail)
+        })
+    }
+
+    /** 人员资料更新（姓名 / 出生日期 / 账号状态 / 备注）：与任职调整是两条路 */
+    async updateUserProfile(paras, signal, onBefore, onAfter) {
+        onBefore?.()
+        ApiX.updateUserProfile(paras, signal).then(succ => {
             onAfter?.(true, succ.data)
         }).catch(fail => {
             if (isCanceled(fail)) return

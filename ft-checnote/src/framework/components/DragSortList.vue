@@ -1,4 +1,7 @@
-<script setup lang="js">
+<script setup>
+// nextTick 不在 auto-import 清单里，漏了的话 mounted 钩子静默报错、列宽量不出来
+import {nextTick} from "vue"
+
 /**
  * 拖拽排序列表（原生 HTML5 拖拽，零依赖，与 cghtz「模板表头预览」同一套交互）
  *
@@ -17,6 +20,11 @@
  * 约定：表头与数据行必须用同一份 cols（CSS grid-template-columns），组件把它套到每一行上；
  * 列宽/对齐写在调用方的 scoped 样式里（slot 内容归调用方作用域），
  * 手柄直接用 `class="dsl-grip"`，样式由本组件统一给。
+ *
+ * 列宽拖拽（el-table 同款交互，内置在本组件里，调用方零成本获得）：
+ * 表头每条列边界有一个拖拽手柄；首帧按 cols 流式量出每列实际宽度，之后整份模板转成 px，
+ * 拖动时宽度只在被拖边界的左右两列之间转移（总宽不变，列表不会横向撑破面板），
+ * 两列各有最小宽兜底。fr / minmax 流式布局只在首帧有效，量完即定 —— 与 el-table 定宽后的行为一致。
  */
 const props = defineProps({
     rows: {type: Array, default: () => []},
@@ -34,6 +42,79 @@ const emit = defineEmits(['reorder'])
 
 const dragFrom = ref(-1)
 const dragOver = ref(-1)
+
+/* ---------------- 列宽（量一次转 px，之后拖拽只改这份） ---------------- */
+
+// 与下方样式里的 .dsl-row 保持一致：行内边距 12px、列间距 10px（handleLeft 按它们算边界位置）
+const ROW_PAD_X = 12
+const COL_GAP = 10
+const MIN_COL = 48
+
+const headRef = ref()
+// 实测列宽（px）；空数组 = 还没量过，仍用 props.cols 的流式模板
+const colWidths = ref([])
+const resizing = ref(-1)
+
+const gridCols = computed(() =>
+    colWidths.value.length
+        ? colWidths.value.map(w => `${w}px`).join(' ')
+        : props.cols)
+
+/** 量表头每个格子：grid 单元格默认拉伸，offsetWidth 就是轨道宽 */
+function measureCols() {
+    const head = headRef.value
+    if (!head) return
+    const cells = [...head.children].filter(el => !el.classList.contains('dsl-resizer'))
+    const ws = cells.map(el => el.offsetWidth)
+    if (ws.length && ws.every(w => w > 0)) colWidths.value = ws
+}
+
+onMounted(() => nextTick(measureCols))
+// 调用方改列结构（增删列 / 改模板）后重新量
+watch(() => props.cols, () => {
+    colWidths.value = []
+    nextTick(measureCols)
+})
+
+/** 第 i 条边界（第 i 列与 i+1 列之间）的 x 坐标：行首内边距 + 前面各列宽与列间距 + 半个列间距 */
+function handleLeft(i) {
+    let sum = ROW_PAD_X
+    for (let k = 0; k <= i; k++) sum += colWidths.value[k] ?? 0
+    return sum + i * COL_GAP + COL_GAP / 2
+}
+
+/**
+ * 拖边界：宽度只在左右两列之间转移（总宽不变）。
+ * 量过之前（colWidths 为空）手柄本来就不该出现，所以这里不做兜底量宽。
+ */
+function startResize(i, e) {
+    const ws = colWidths.value
+    if (!ws.length || i >= ws.length - 1) return
+    resizing.value = i
+    const startX = e.clientX
+    const wL = ws[i]
+    const wR = ws[i + 1]
+    const move = ev => {
+        const dx = ev.clientX - startX
+        // 两列各留最小宽：左列加多少，右列就减多少
+        const nl = Math.max(MIN_COL, Math.min(wL + dx, wL + wR - MIN_COL))
+        colWidths.value[i] = nl
+        colWidths.value[i + 1] = wL + wR - nl
+    }
+    const up = () => {
+        window.removeEventListener('mousemove', move)
+        window.removeEventListener('mouseup', up)
+        document.body.style.cursor = ''
+        document.body.style.userSelect = ''
+        resizing.value = -1
+    }
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+}
+
+/* ---------------- 行拖拽 ---------------- */
 
 function keyOf(row, i) {
     if (typeof props.rowKey === 'function') return props.rowKey(row, i)
@@ -73,15 +154,21 @@ function onDrop(i) {
 
 <template>
     <div class="dsl" :class="{disabled}">
-        <div v-if="$slots.head" class="dsl-row dsl-head" :class="{sticky: stickyHead}"
-             :style="{gridTemplateColumns: cols}">
+        <div v-if="$slots.head" ref="headRef" class="dsl-row dsl-head" :class="{sticky: stickyHead}"
+             :style="{gridTemplateColumns: gridCols}">
             <slot name="head"/>
+            <!-- 列边界拖拽手柄：absolute 定位不占 grid 轨道，位置由列宽算出 -->
+            <span v-for="i in Math.max(colWidths.length - 1, 0)" :key="i"
+                  class="dsl-resizer" :class="{active: resizing === i - 1}"
+                  :style="{left: handleLeft(i - 1) + 'px'}"
+                  title="拖动调整列宽"
+                  @mousedown.stop.prevent="startResize(i - 1, $event)"/>
         </div>
         <div class="dsl-body">
             <div v-for="(row, i) in rows" :key="keyOf(row, i)"
                  class="dsl-row"
                  :class="{dragging: dragFrom === i, over: dragOver === i && dragFrom !== i}"
-                 :style="{gridTemplateColumns: cols}"
+                 :style="{gridTemplateColumns: gridCols}"
                  :draggable="!disabled"
                  @dragstart="onDragStart(i, $event)"
                  @dragover.prevent="onDragOver(i)"
@@ -119,6 +206,7 @@ function onDrop(i) {
         }
 
         &.dsl-head {
+            position: relative;
             background: #f8fafc;
             color: #475569;
             font-size: 12px;
@@ -146,6 +234,32 @@ function onDrop(i) {
         &.over {
             background: #eff6ff;
             box-shadow: inset 0 0 0 1px #bfdbfe;
+        }
+    }
+
+    // 列边界手柄：平时隐形，悬停 / 拖动时露一条蓝线（比整块变色克制）
+    .dsl-resizer {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 9px;
+        transform: translateX(-50%);
+        cursor: col-resize;
+        z-index: 2;
+
+        &::after {
+            content: '';
+            position: absolute;
+            top: 6px;
+            bottom: 6px;
+            left: 4px;
+            width: 1px;
+            background: transparent;
+        }
+
+        &:hover::after,
+        &.active::after {
+            background: #93b4f0;
         }
     }
 

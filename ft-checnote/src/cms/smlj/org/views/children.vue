@@ -8,6 +8,9 @@ import {Singleton} from "@/framework/services/Singleton.js"
 import {ElMessage} from "element-plus"
 import {notifyError} from "@/framework/services/net/NwCodeMap.js"
 
+// 显式给名字：布局层的 <keep-alive :include> 按名字命中，文件名推断不可靠
+defineOptions({name: 'orgChildren'})
+
 /**
  * 下级组织（直系子部门，服务端分页 + 拖拽调序）
  *
@@ -18,8 +21,9 @@ import {notifyError} from "@/framework/services/net/NwCodeMap.js"
 const sys = Singleton.getInstance(SysX)
 const {state: orgState, loadOrgs} = OrgStore
 
-// 拖拽手柄 + 五列：表头与数据行共用这份 grid 模板，改列只改这里
-const COLS = '20px minmax(150px, 1.1fr) minmax(220px, 1.7fr) 120px 90px 90px'
+// 拖拽手柄 + 四列：表头与数据行共用这份 grid 模板，改列只改这里。
+// 列宽可拖：DragSortList 首帧按这份模板量宽，之后每列转成 px，拖边界只在这相邻两列间转移宽度
+const COLS = '20px minmax(150px, 1.1fr) minmax(220px, 1.7fr) 90px 90px'
 
 const childRows = ref([])
 const childTotal = ref(0)
@@ -123,7 +127,6 @@ onUnmounted(() => {
                 <span></span>
                 <span>部门名称</span>
                 <span>部门全称</span>
-                <span>部门编码</span>
                 <span class="cx-center" title="该部门及其全部下级在任人员数（按人去重；与人员列表「含下级组织」口径一致）">任职人数</span>
                 <span class="cx-center">显示顺序</span>
             </template>
@@ -131,7 +134,6 @@ onUnmounted(() => {
                 <span class="dsl-grip" title="按住任意一行上下拖动，松手即保存">⠿</span>
                 <span class="cx-ellipsis" :title="row.orgName">{{ row.orgName }}</span>
                 <span class="cx-ellipsis" :title="row.orgFullName">{{ row.orgFullName }}</span>
-                <span class="cx-code">{{ row.orgCode }}</span>
                 <span class="cx-center" :class="{dim: !row.userCount}">{{ row.userCount ?? 0 }}</span>
                 <span class="cx-center cx-sort">{{ row.sortNo }}</span>
             </template>
@@ -156,12 +158,6 @@ onUnmounted(() => {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-.cx-code {
-    font-family: Consolas, Monaco, monospace;
-    font-size: 12px;
-    color: #64748b;
 }
 
 .cx-center {

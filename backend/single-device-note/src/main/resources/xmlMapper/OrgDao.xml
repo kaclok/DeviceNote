@@ -25,10 +25,28 @@
         <result column="user_status" property="userStatus"/>
         <result column="org_code" property="orgCode"/>
         <result column="org_name" property="orgName"/>
+        <result column="org_full_name" property="orgFullName"/>
         <result column="is_primary" property="isPrimary"/>
         <result column="employment_type" property="employmentType"/>
         <result column="start_time" property="startTime"/>
         <result column="end_time" property="endTime"/>
+        <result column="name_initial" property="nameInitial"/>
+        <result column="remark" property="remark"/>
+    </resultMap>
+
+    <resultMap id="userMap" type="com.smlj.singledevice_note.org.o.TUser">
+        <id column="user_id" property="userId"/>
+        <result column="pwd" property="pwd"/>
+        <result column="user_name" property="userName"/>
+        <result column="mobile" property="mobile"/>
+        <result column="user_status" property="userStatus"/>
+        <result column="pwd_update_time" property="pwdUpdateTime"/>
+        <result column="last_login_time" property="lastLoginTime"/>
+        <result column="create_by" property="createBy"/>
+        <result column="update_by" property="updateBy"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="remark" property="remark"/>
     </resultMap>
 
     <!-- ================= 查询 ================= -->
@@ -129,10 +147,13 @@
                u.user_status,
                uo.org_code,
                o.org_name,
+               o.org_full_name,
                uo.is_primary,
                uo.employment_type,
                uo.start_time,
-               uo.end_time
+               uo.end_time,
+               uo.remark,
+               public.py_initial(u.user_name) as name_initial
     </sql>
 
     <sql id="userOrgFrom">
@@ -161,14 +182,27 @@
         </where>
     </sql>
 
-    <!-- 排序：直系模式主职在前；展开模式先按 distance / sort_no / org_code 分桶，让同一部门的人聚在一起 -->
+    <!--
+        字母索引栏的筛选（单独一段，别塞进 userOrgWhere：它只在这一条查询里用）。
+        首字母口径唯一：public.py_initial（见 db/org/查询/14 姓名拼音首字母函数.sql）。
+        索引栏本身是前端固定清单（全部 + 23 个字母），这里只负责「点哪个就筛哪个」。
+    -->
+    <sql id="userOrgInitial">
+        <if test="initial != null and initial != ''">
+            and public.py_initial(u.user_name) = #{initial}
+        </if>
+    </sql>
+
+    <!-- 排序：直系模式主职在前；展开模式先按 distance / sort_no / org_code 分桶，让同一部门的人聚在一起。
+         桶内按姓名拼音排（zh-x-icu），这样字母索引栏点下去，同一首字母的人才是连成一片的 -->
     <sql id="userOrgOrder">
         <choose>
             <when test="is_direct">
-                order by uo.is_primary desc, uo.user_id, uo.start_time desc
+                order by uo.is_primary desc, u.user_name collate "zh-x-icu", uo.user_id, uo.start_time desc
             </when>
             <otherwise>
-                order by r.distance, o.sort_no, o.org_code, uo.is_primary desc, uo.user_id, uo.start_time desc
+                order by r.distance, o.sort_no, o.org_code, uo.is_primary desc,
+                         u.user_name collate "zh-x-icu", uo.user_id, uo.start_time desc
             </otherwise>
         </choose>
     </sql>
@@ -177,6 +211,7 @@
         <include refid="userOrgSelect"/>
         <include refid="userOrgFrom"/>
         <include refid="userOrgWhere"/>
+        <include refid="userOrgInitial"/>
         <include refid="userOrgOrder"/>
         limit #{page_size} offset #{offset}
     </select>
@@ -185,6 +220,62 @@
         select count(*)
         <include refid="userOrgFrom"/>
         <include refid="userOrgWhere"/>
+        <include refid="userOrgInitial"/>
+    </select>
+
+    <!-- 单条任职：人员列表行内编辑要先拿库里的原值，才能判「有没有真改」与「是不是主职离任」 -->
+    <select id="queryUserOrg" resultMap="userOrgMap">
+        <include refid="userOrgSelect"/>
+        from public.t_user_org uo
+                 join public.t_user u on u.user_id = uo.user_id
+                 join public.t_org o on o.org_code = uo.org_code
+        where uo.id = #{uo_id}
+    </select>
+
+    <!--
+        某个工号的全部任职：人员资料页「账号信息」页签。
+        与人员列表共用 userOrgSelect（列口径不散），不带分页与组织条件 ——
+        这一页看的是「这个人挂在哪几个部门」，不是「这个部门有谁」。
+        排序：在任在前（end_time is null）、主职在前、最近开始的在前。
+    -->
+    <select id="queryUserPosts" resultMap="userOrgMap">
+        <include refid="userOrgSelect"/>
+        from public.t_user_org uo
+                 join public.t_user u on u.user_id = uo.user_id
+                 join public.t_org o on o.org_code = uo.org_code
+        where uo.user_id = #{user_id}
+        order by (uo.end_time is null) desc,
+                 uo.is_primary desc,
+                 uo.start_time desc,
+                 uo.org_code
+    </select>
+
+    <!-- 除本条外的在任主职数：为 0 时结束这条主职 = 该人失去唯一主职，服务层会拒 -->
+    <select id="countOtherActivePrimary" resultType="int">
+        select count(*)
+        from public.t_user_org
+        where user_id = #{user_id}
+          and id &lt;&gt; #{uo_id}
+          and is_primary
+          and end_time is null
+    </select>
+
+    <!-- 账号是否存在：新增人员时用来决定「建账号」还是「沿用原账号」 -->
+    <select id="queryUser" resultMap="userMap">
+        select user_id,
+               pwd,
+               user_name,
+               mobile,
+               user_status,
+               pwd_update_time,
+               last_login_time,
+               create_by,
+               update_by,
+               create_time,
+               update_time,
+               remark
+        from public.t_user
+        where user_id = #{user_id}
     </select>
 
     <select id="queryOrg" resultMap="orgMap">
@@ -329,6 +420,76 @@
         set org_status = #{org_status}
         where org_code = #{org_code}
     </update>
+
+    <!--
+        任职四项整体覆盖写：end_time 传 null 就是「改回在任」，所以要显式赋 null，
+        不能学 updateOrg 用 <set>+非 null 拼接（那样一离任就无法撤销）。
+        employment_type / start_time 服务层已校验非空，end_time 显式给 jdbcType，PG 才不报「无法推断类型」。
+        is_primary 由服务层保证非空（前端没传就回填库里的原值），同样显式写。
+    -->
+    <update id="updateUserPost">
+        update public.t_user_org
+        set employment_type = #{employment_type,jdbcType=SMALLINT},
+            start_time      = #{start_time,jdbcType=TIMESTAMP},
+            end_time        = #{end_time,jdbcType=TIMESTAMP},
+            is_primary      = #{is_primary,jdbcType=BOOLEAN}
+        where id = #{uo_id}
+    </update>
+
+    <!--
+        只改任职备注。单开一条而不是并进 updateUserPost：那边 end_time 传 null 的语义是「改回在任」，
+        而这里 null 是「清空备注」，两种 null 语义混在一条 SQL 里迟早出事。
+        服务层已把空串归一成 null，所以这里无条件写。
+    -->
+    <update id="updateUserPostRemark">
+        update public.t_user_org
+        set remark = #{remark,jdbcType=VARCHAR}
+        where id = #{uo_id}
+    </update>
+
+    <!-- 主职转移的前半步：先把该人其它在任主职降为兼职，再把本条置为主职（同一事务内） -->
+    <update id="clearOtherPrimary">
+        update public.t_user_org
+        set is_primary = false
+        where user_id = #{user_id}
+          and id &lt;&gt; #{uo_id}
+          and is_primary
+          and end_time is null
+    </update>
+
+    <!--
+        新增人员 ①：建账号。pwd 由服务层过 PwdUtil.encrypt 后传进来（库里禁止明文）；
+        update_time 交给 trg_auto_refresh_time，这里不写。
+    -->
+    <insert id="insertUser">
+        insert into public.t_user(user_id, pwd, user_name, mobile, user_status, remark)
+        values (#{userId}, #{pwd}, #{userName}, #{mobile}, #{userStatus}, #{remark})
+    </insert>
+
+    <!--
+        人员资料（t_user 主数据）：姓名 / 出生日期 / 账号状态 / 备注。
+        只动这四列 —— 口令有独立的重置流程，工号是主键不可改；
+        update_time 交给 trg_auto_refresh_time，这里不写。
+    -->
+    <update id="updateUser">
+        update public.t_user
+        set user_name   = #{userName},
+            mobile      = #{mobile,jdbcType=VARCHAR},
+            user_status = #{userStatus,jdbcType=SMALLINT},
+            remark      = #{remark,jdbcType=VARCHAR}
+        where user_id = #{userId}
+    </update>
+
+    <!--
+        新增人员 ②：建任职。id 必须显式给（user_id|org_code）：该列默认值已是 gen_random_uuid()，
+        不写就会拿到随机串，全库「id = user|org」的不变量当场破掉，合并/调岗的 id 重算也会对不上。
+        新建的一律是在任（end_time 不传 = null）。
+    -->
+    <insert id="insertUserOrg">
+        insert into public.t_user_org(id, user_id, org_code, is_primary, employment_type, start_time, remark)
+        values (#{uoId}, #{userId}, #{orgCode}, #{isPrimary,jdbcType=BOOLEAN},
+                #{employmentType,jdbcType=SMALLINT}, #{startTime,jdbcType=TIMESTAMP}, #{remark})
+    </insert>
 
     <!-- 调库里的重建函数（TRUNCATE + 递归重插），Java 侧不复制这份递归逻辑 -->
     <select id="rebuildRelation" resultType="int">

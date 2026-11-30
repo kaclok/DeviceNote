@@ -24,8 +24,11 @@
 | 10 | `t_org_version_detail` | 组织架构版本快照 | ❌ 未建 | — |
 | 11 | `t_org_change_log` | 组织变更日志（仅在设计稿提及） | ❌ 未建 | — |
 
-已建函数：`rebuild_org_relation()`（全量重建闭包表）。
+已建函数：`rebuild_org_relation()`（全量重建闭包表）、`py_initial(text)`（姓名拼音首字母，A~Z / 非汉字 `#`，脚本 `backend/db/org/查询/14 姓名拼音首字母函数.sql`，人员列表左侧字母索引栏用）。
 未建函数：`fn_org_after_insert()`、`fn_move_org()`（设计稿提及的触发器函数，库中不存在任何触发器）。
+
+> `py_initial` 的原理与坑：GBK 一级汉字本身按拼音排列，取第一个字的 GBK 双字节值落区间即可（与 MySQL 那套 `CONVERT(... GBK)` 同源）。库里有一条姓名带零宽空格的（`\u200b周文成`），任何转不了 GBK 的字符都会让 `convert_to` 抛异常，所以函数里用 `BEGIN...EXCEPTION` 兜住返回 `#`，并把零宽字符先 `ltrim` 掉 —— 否则一条脏数据能把整页查询打挂。
+> 排序建议配 `collate "zh-x-icu"`（本实例有该 ICU 排序规则，`\u200b` 也不影响），即拼音序；默认 `en_US.UTF-8` 排中文是按码位，不是拼音。
 
 ---
 
@@ -255,7 +258,13 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 > 已实现（2026-11-28）：
 >
 > - `GET /x/org/children?org_code=&is_direct_children=` —— `is_direct_children` 默认 `true`（直系下级），`false` 时返回以该组织为根的全部后代；走 `t_org_relation` 一次 join，不做递归，按 `distance` 分层 + 层内 `sort_no` 排序（父节点必在子节点前）。
-> - `GET /x/org/users?org_code=&is_direct=&is_need_history=&kw=&pageNo=&pageSize=` —— 某组织的人员列表（**已分页**）。`is_direct` 默认 `true` = 只要挂在本组织的人（不含子部门/孙部门），`false` = 本组织 + 全部下级组织（`t_org_relation` 展开）；`is_need_history` 默认 `true` = 含历史任职，`false` = 只要在任（`end_time is null`）；`kw` 匹配姓名/工号。一条记录 = 一条任职（`uoId` = `t_user_org.id`），兼岗的人在多个组织下各出现一次；直系模式主职在前，展开模式先按 `distance`/`sort_no`/`org_code` 分桶让同部门的人聚在一起。出参 `{rows,total,pageNo,pageSize}`，分页界值复用 `logic/util/CbsPage`。
+> - `GET /x/org/users?org_code=&is_direct=&is_need_history=&kw=&initial=&pageNo=&pageSize=` —— 某组织的人员列表（**已分页**）。`is_direct` 默认 `true` = 只要挂在本组织的人（不含子部门/孙部门），`false` = 本组织 + 全部下级组织（`t_org_relation` 展开）；`is_need_history` 默认 `true` = 含历史任职，`false` = 只要在任（`end_time is null`）；`kw` 匹配姓名/工号；`initial` 是姓名拼音首字母（A~Z 或 `#`，只接单个合法字符，其它值当不筛），口径 = 库函数 `py_initial`。一条记录 = 一条任职（`uoId` = `t_user_org.id`），兼岗的人在多个组织下各出现一次；直系模式主职在前，展开模式先按 `distance`/`sort_no`/`org_code` 分桶让同部门的人聚在一起，桶内按姓名拼音（`collate "zh-x-icu"`）。出参 `{rows,total,pageNo,pageSize}` —— 不再回吐「有哪些字母」：索引栏是前端固定清单（全部 + 23 个字母），选哪个就传 `initial` 筛哪个，没人也是空列表 + 一句提示，不把字母从栏里抽走。
+> - `POST /x/org/user/update` —— **改一条任职**（人员列表行内编辑 / 人员资料「账号信息」页签）：`{uoId, employmentType, startTime, endTime, isPrimary, remark}`。`uoId` = 该行 `t_user_org.id`；`employmentType` 只接受 1 正式 / 2 兼职 / 3 借调 / 4 临时；`startTime` 必填；`endTime` 传 `null` 表示改回「在任」（后端把列显式写成 `null`，所以能把离任撤回）；`isPrimary` 传 `null` = 这一项不动（老前端只提交三项时行为不变）。`remark` 是任职备注，`null` = 不改、**空串 = 清空**（与 `endTime` 的 null = 改回在任语义相反，所以库里单开一条 `updateUserPostRemark` 语句写它，不并进那条五列 update）。五项与库中一致返回 400「提交值与当前一致」，避免无意义写。**主职是「一人一主职」的唯一写入口**：置 `true` 时同一事务内先 `clearOtherPrimary` 把他其它在任主职降为兼职再置本条，返回 `{uoId, isPrimary, demoted}`（`demoted` = 被他这次置主职降级的条数）；`isPrimary=false` 或结束 `isPrimary` 的那条，若同人无其它在任主职则 400（会留下「有任职却无主职」的人，库上已无 `uk_user_primary_org` / `trg_user_need_primary_org` 兜底）；已离任（新 `endTime` 非空）的任职不能置为主职。不写 `t_org_change_batch` —— 人员任职变动不是组织结构变更，混进组织台账会让批次追溯变糊，变更只留日志。
+> - `POST /x/org/user/create` —— **新增人员**（人员列表工具栏「+」→ `/home/user-add` 人员资料页）：`{orgCode, userId, userName, mobile, userStatus, userRemark, employmentType, startTime, isPrimary, remark}`。工号在 `t_user` 里不存在时连带建账号（`pwd` 过 `PwdUtil.encrypt` 写初始口令 `123456`；`user_status` 取 `userStatus`（默认 1），`remark` 取 `userRemark`（不传则记「组织架构新增」）），已存在则**沿用原账号**、不覆盖姓名 / 生日 / 状态 / 备注（账号是主数据，不从这个入口改）。判重只看 `t_user_org.id = user_id|org_code`：已存在即 400「用户已存在」（若那条是**已离任的历史任职**，文案补一句「该组织下有历史任职，不能重复添加」—— 历史行同样占着主键 id，想再回来只能清空它的 `end_time`）。`userId` 必须是 6 位数字；`mobile` 是账号表里 HR 口径的 8 位生日（`yyyyMMdd`，不是手机号），填了必须 8 位；`userStatus` 只接 1/2/3；`employmentType` 默认 1；`startTime` 默认当前时间。已停用 / 已撤销的组织拒收新人（与「停用后不接收新下级」同一口径）。主职沿用 `user/update` 的口径：`isPrimary` 不传时按「他还没有主职」推断，传 `true` 且已有在任主职则同一事务里先把旧的降为兼职（返回 `demoted` 条数），传 `false` 而他没有别的在任主职则 400「本次任职必须设为主职」。返回 `{uoId, userId, userName, userCreated, isPrimary, demoted, initPwd?}`（`initPwd` 仅在新建账号时返回）。不写 `t_org_change_batch`。
+> - `GET /x/user/get?user_id=` —— **人员资料**（`t_user` 那一行）：工号 / 姓名 / 出生日期 / 账号状态 / 备注 + 创建、更新、最后登录、口令更新时间戳。`pwd` 在服务层置空，不外发。
+> - `GET /x/user/exists?user_id=` —— **检测工号是否已有账号**（新增人员页工号框后的「检测」按钮）：不存在是**合法结果**（200 + `{exists:false}`），不要拿 `/x/user/get` 的「账号不存在」失败来判别；存在时返回 `{exists:true, userId, userName, userStatus, postCount}`，`postCount` = 该工号名下任职条数（含历史），用来让人先确认「是这个人」再提交；`user_id` 为空 → 400。只读，不写库、不写变更批次。
+> - `POST /x/user/update` —— **改人员资料**：`{userId, userName, mobile, userStatus, remark}`。与 `/x/org/user/update`（改任职）分工明确：这里改「他是谁」，那里改「他挂在哪个部门」。工号是主键不在这里改；四项与库中一致返回 400「提交值与当前一致，没有需要修改的内容」。不写 `t_org_change_batch`。
+> - `GET /x/user/orgs?user_id=` —— **该工号的全部任职**（含历史与跨部门兼岗），人员资料页「账号信息」页签的数据源。与人员列表共用 `userOrgSelect` 列口径（含 `orgName` / `orgFullName` / 主职 / 类型 / 起止 / `remark` 任职备注），排序：在任优先 → 主职优先 → 开始时间倒序 → 组织编码。这一页主职 / 任职类型 / 结束时间 / 任职备注可就地改，保存仍走 `POST /x/org/user/update` 逐条提交（带主职 / 离任的整套校验）；所属组织与开始时间在这一页只读。出参没有 `initials`，字母索引栏是前端固定清单。
 > - `GET /x/org/childrenPage?org_code=&pageNo=&pageSize=` —— **直系子组织列表（已分页）**，只取 `parent_org_code = org_code` 且未撤销（`org_status <> 3`），按 `sort_no, org_code` 排序。每行多带 `userCount`（**该组织及其全部下级的在任人数**：`t_user_org` 里 `end_time is null` 按 `user_id` 去重，join 闭包表 `t_org_relation` 取子树 —— 公司/部门节点本身基本不直接挂人，只数直系会全是 0；一人多岗跨部门兼职能命中同一祖先，故必须去重而不是数任职条数）。顺序靠**拖拽整行**调整，走 `POST /x/org/sort`（见下），不再行内编辑 `sort_no`；改名连带重算整棵子树 `org_full_name`（批次 `RENAME`），入口在概要行「更名」按钮。出参同 `{rows,total,pageNo,pageSize}`。
 > - `GET /x/org/all?is_need_revoked=` —— 全量组织（默认排除已撤销），供前端一次建树；百余个节点，比逐层懒加载快，搜索/展开都在前端本地做。
 > - `GET /x/org/get?org_code=` —— 单个组织详情（编辑面板回显），不存在时 `data` 为空。
@@ -285,34 +294,52 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 
 | 路径 | 作用 |
 |------|------|
-| `main.js` / `App.vue` | 模块入口（ElementPlus + 全局样式 + router），**无登录态**（`/x/**` 未挂 token 拦截器） |
-| `router/{Router.js,Index.js}` | 布局路由 `/home`（redirect `/home/info`）+ 三条子路由 `/home/users`、`/home/children`、`/home/info`，**页签 = 子路由**；`PREFIX = /pages/smlj/org/index.html` |
-| `api/ApiX.js` | 接口层：`getAllOrgs` / `getOrg` / `getChildren` / `getChildOrgsPage` / `getOrgUsers` / `createOrg` / `updateOrg` / `moveOrg` / `enableOrg` / `disableOrg` / `revokeOrg` |
+| `main.js` / `App.vue` | 模块入口（ElementPlus + 全局样式 + router），**无登录态**（`/x/**` 未挂 token 拦截器）。⚠️ 这里必须显式引 `element-plus/es/components/message-box/style/css`：`ElMessageBox` 是 JS 直接调用、不经过模板，按需导入插件注入不到样式，不引就是「无定位无宽度的裸 div」（停用/撤销确认框挤在左上角），与 `cghtz/main.js` 同一坑 |
+| `router/{Router.js,Index.js}` | 布局路由 `/home`（redirect `/home/info`）+ 三条页签子路由 `/home/users`、`/home/children`、`/home/info` + **四条表单子路由** `/home/create`、`/home/rename`、`/home/move`、`/home/user-add`（`meta.form=true`）；人员资料页内页签也是子路由：新增只有 `/home/user-add/base`（老地址 `/post`、`/account` 都重定向回 base），编辑有 `/home/user-edit/base|post|list`（老 `/account` → list）；`PREFIX = /pages/smlj/org/index.html` |
+| `api/ApiX.js` | 接口层：`getAllOrgs` / `getOrg` / `getChildren` / `getChildOrgsPage` / `getOrgUsers` / `getUserProfile` / `getUserPosts` / `getCreateDefaults` / `createOrg` / `updateOrg` / `moveOrg` / `sortOrgs` / `updateUserPost` / `createUserPost` / `updateUserProfile` / `enableOrg` / `disableOrg` / `revokeOrg` |
 | `system/SysX.js` | 业务层，统一 `(paras, signal, onBefore, onAfter)` + `isCanceled` 守卫（取消的请求不回调失败分支） |
-| `system/OrgStore.js` | **组织数据唯一来源**：`rows/loading/selectedCode` + `orgTree/currentOrg/parentName` + `loadOrgs/selectOrg`；三个视图共用一份树，避免各拉一份互不同步 |
+| `system/OrgStore.js` | **组织数据唯一来源**：`rows/loading/selectedCode/lastTabPath/usersBackToFirst` + `orgTree/currentOrg/parentName` + `loadOrgs/selectOrg/parentOptions/orgForForm/backPath`；三个视图共用一份树，避免各拉一份互不同步。`bindTree()` 由布局层注入 `clearFilter/reveal`（表单页拿不到 OrgTree 的 ref） |
 | `system/Dict.js` | `gd.json` 静态字典的唯一查询口（`orgTypeMeta/orgStatusMeta/typeLabel/fmtTime`） |
 | `components/OrgTree.vue` | 左侧组织树（纯展示）：本地搜索过滤、**默认收缩** + 搜索框右侧「全部展开」勾选框（取消勾选保持当前展开态）、类型色块（公司/部门）、撤销态删除线；`defineExpose({clearFilter, revealNode})` 供新建后清搜索词 / 展开定位 |
-| `views/home.vue` | 布局层：左树 + 当前组织概要 + 页签导航 + `<router-view>`（外面套 `keep-alive`，切页签不丢页码与搜索词）+ 概要行按钮组 `新建 / 更名 / 移动 / 停用|启用 / 撤销`（三个弹窗：新建、更名、移动） |
-| `views/users.vue` | 人员列表（服务端分页），含下级组织 / 含历史任职两个开关（默认都开） |
+| `views/home.vue` | 布局层：左树 + 当前组织概要 + 页签导航 + `<router-view>`（`<keep-alive :include="['orgUsers','orgChildren','orgInfo']">`，页签切回来不丢页码与搜索词，**表单页不在白名单所以每次都是干净表单**）+ 概要行右侧**唯一控件「操作」下拉**（`新建组织` / `更名` / `移动` ｜ 分隔线 ｜ `停用|启用` ｜ 分隔线 ｜ 红色 `撤销`）。菜单前四项 `router.push('/home/xxx?org=<code>')`，停用/撤销就地弹确认框；`meta.form` 的路由会隐藏页签条并把表单页顶到页签区 |
+| `views/users.vue` | 人员列表（服务端分页），含下级组织 / 含历史任职两个开关（默认都开）；工具栏 `+` = **新增人员**（跳子路由 `/home/user-add`，原先是右侧抽屉）；**主职 / 任职类型 / 开始时间 / 结束时间四列行内可编辑**，改完点本行「保存」逐条提交 `/x/org/user/update`（脏检查基线 = 该页拉回来时的值，未改动时保存置灰）；**所属组织列的 tooltip 显示组织全称**（`org_full_name`，单元格内省略）；主职行的结束时间锁定，理由见下 |
 | `views/children.vue` | 下级组织（直系子部门分页），**整行拖拽调序**（松手即存，走 `/x/org/sort`，失败重拉本页还原）；部门名称 / 显示顺序都是只读文本 |
 | `framework/components/DragSortList.vue` | **公共拖拽排序列表**（原生 HTML5 拖拽，零依赖）：`rows/rowKey/cols/disabled/stickyHead` + `#head`/`#row`/`#empty` 插槽，drop 后 emit `reorder({from,to,rows})`，不持有数据、不改数组 |
 | `views/info.vue` | 组织信息（属性编辑），只提交真正变过的字段 |
+| `views/orgCreate.vue` | **新建组织表单页**（`/home/create`，原为弹窗）：上级 `el-tree-select`（停用 / 层级到顶置灰）、编码只暴露后 3 位序号、状态三档含「已撤销」、全称实时预览；成功后清搜索词 → 选中新节点 → 拉树 → 展开定位，再回页签 |
+| `views/orgRename.vue` | **组织更名表单页**（`/home/rename`，原为弹窗）：只提交 `orgName`，编码只读，全称实时预览；名称没变时按钮置灰 |
+| `views/orgMove.vue` | **移动组织表单页**（`/home/move`，原为弹窗）：新上级候选剔除自己与整棵子树、停用/已撤销置灰；根组织深链进来直接退回页签 |
+| `views/userForm.vue` | **人员资料页的壳**（`/home/user-add` 新增、`/home/user-edit` 编辑，同一组件，`meta.mode` 区分）：标题行（返回 / 标题 / 副标题）+ 页签（编辑态「基本信息 / 新增任职 / 任职列表」三个，新增态只有一个「基本信息」，**页签本身也是子路由**）+ 子路由容器 + 吸底「取消 / 添加|保存」。表单对象、校验规则、`provide('userFormCtx')` 都在这一个文件里；保存时先跑 `base` 校验器（新增态这一个校验器里含「账号 + 第一条任职」两段表单，见 `userFormBase.vue`），有问题停在 base 让红字露出来；新增走 `/x/org/user/create`、编辑走 `/x/user/update` |
+| `views/userFormBase.vue` | 人员资料 · **基本信息**（`/home/user-{add,edit}/base`）：工号 / 姓名 / 出生日期 / 账号状态 / 备注（`t_user`）；新增可填工号，编辑只读；编辑模式底部多一块只读「账号流水」（创建 / 更新 / 最后登录 / 口令更新）。**新增态工号框后面有「检测」按钮**（`GET /x/user/exists`）：不存在 → 橙字「提交时自动建账号」，存在 → 绿字报出姓名 / 账号状态 / 名下任职数，并提示沿用原账号不覆盖；填了姓名且与库里不一致时追加橙字「请核对工号」；工号一改，上次结果立刻作废。**新增态这一页还带一段「任职」**（所属组织只读 = 左侧选中项 / 任职类型 / 开始时间 / 主职 / 任职备注，独立一个 `el-form`，model 是 `postForm`）：新人的第一条任职必须跟账号一起建，由页脚「添加」一次提交，所以不再单独占一个页签 |
+| `views/userFormPost.vue` | 人员资料 · **新增任职**（`/home/user-edit/post`，**仅编辑模式**）：给已有的人再挂一条任职 —— 组织自己选（`OrgStore.parentOptions`，停用 / 已撤销置灰）、任职类型 / 开始时间 / 主职 / 任职备注，页签内一个「新增任职」按钮立即提交（复用 `POST /x/org/user/create`：工号已存在则沿用原账号，不覆盖姓名/生日/状态/备注），成功后表单复位 + 重拉任职列表。⚠️ 必须有 `?user=`，没有就整表禁用并说明原因，不给点。新增人员那条任职不走这里（已并进「基本信息」） |
+| `views/userFormPosts.vue` | 人员资料 · **任职列表**（`/home/user-edit/list`，仅编辑模式）：该工号**全部**任职（含已离任与跨部门兼岗，在任优先）的可编辑表格（序号 / 所属组织 / 状态 / 主职 / 任职类型 / 开始时间 / 结束时间 / 任职备注）：**主职（开关）/ 任职类型（下拉）/ 结束时间（日期）/ 任职备注（输入）就地可改**，由页脚「保存」与「基本信息」一起按需提交；**当前任职（`end_time` 为空）整行高亮 + 状态列「当前任职」标签**，已离任的行写「已离任」；不列组织编码，同名部门靠「上级公司」小字 + 全路径 tooltip 区分；唯一在任主职的开关点不动，主职行的结束时间锁死 |
 | `data/gd.json` | `orgTypes`(1公司/2部门) / `orgStatus`(1正常/2停用/3已撤销) / `employmentTypes` / 分页参数 |
 | `styles/org.css` | 全局样式（下拉、树选择面板 teleport 到 body，scoped 命中不到） |
 | `styles/pane.scss` | 列表页签公共版式（`.tab-pane` 滚动容器 / 工具栏 / 吸底分页），由两个列表视图 `@use` 引入，规则只此一份 |
+| `styles/form-page.scss` | 表单页公共版式（`.form-page` = 标题行 + 可滚动表单体 + 吸底按钮条，`.form-tip` 说明小字），各表单视图与人员资料的两个子视图都 `@use` 引入（**子视图也要引**，否则 `.form-tip` 不换行、说明文字挤在输入框后面）。按钮条里的 `.foot-inner` 宽度锁在表单列（726px），主按钮落在表单右端而不是面板最右下角 —— 面板宽 1200+ 时右对齐会把按钮甩到视线之外，且开发期的 vConsole 悬浮开关（fixed、z-index 10000）正好压在右下角，按钮会被整个盖住 |
 
 页面口径：
 
 - 左侧树数据来自 `/x/org/all`（一次取全量），前端按 `parent_org_code` 建树、`sort_no` 排序；组织变更后重新拉一次即可。
-- 人员列表走**服务端分页**，`含下级组织` 开关 → `is_direct`，`含历史任职` 开关 → `is_need_history`（页面默认两者都开，即「本组织 + 全部子孙的在任与历史任职」），关键字 300ms 防抖。
+- 人员列表走**服务端分页**，`含下级组织` 开关 → `is_direct`，`含历史任职` 开关 → `is_need_history`（页面默认两者都开，即「本组织 + 全部子孙的在任与历史任职」），关键字 300ms 防抖。关键字框右侧是**圆形放大镜图标按钮**（与 `+` 同一形状，`plain` 主色以示主次），替代原「查询」文字按钮，悬停出 tooltip「查询」；点击等同重新查询 —— 回到第 1 页并滚到顶部（`@click="onFilterChange"`，直接挂 `loadUsers` 会把 MouseEvent 当 `keepScroll` 传进去）。
+- 人员列表工具栏的 `+`（圆形图标按钮）：在当前选中组织下新增人员，跳子路由 `/home/user-add` 的人员资料页。这一页**只有一个页签**（账号字段 + 下方一段「任职」），页脚「添加」一次提交账号与第一条任职。工号填完可以点后面的「检测」先问一句：不存在就提示会自动建账号，已存在则报出姓名 / 账号状态 / 名下任职数（`GET /x/user/exists`，不存在也是 200，不是错误）；填的姓名和库里不一致会单独提醒核对工号 —— 建错人再删很麻烦。`所属组织` 只读（要挂到别的部门先在左树选中）；工号 6 位数字；`出生日期` 写进 `t_user.mobile`（HR 口径的 8 位生日 `yyyyMMdd`，不是手机号）；提交前不做本地判重 —— 列表只是分页里的一页，看不到该人的全部任职，判重一律由后端按 `t_user_org.id` 做。组织已停用 / 已撤销时按钮置灰并用 tooltip 说明原因。成功后回第一页并重拉（新人按主职 / 姓名拼音排序，可能落在别的页）；建了账号会提示初始口令，置为主职降级了别人的主职会补一条 info 提示。
+- **人员资料页：新增与编辑是同一套页面**（`views/userForm.vue`），差别只有两处 —— 工号在编辑模式只读（账号主键）；**新增态只有「基本信息」一个页签**（任职字段并进这一页，新人不能没有任职），编辑态三个页签（基本信息 / 新增任职 / 任职列表，后者看全部历史且当前任职行高亮）。页签各自是子路由（新增 `/home/user-add/base`、编辑 `/home/user-edit/base|post|list`；老地址新增 `/post`、`/account` → base，编辑 `/account` → list），页签切换用 `router.replace` 并把原始 query（`?org` / `?user`）带上，刷新、转发都能落回某个人的某个页签。表单对象放在壳里、`provide` 给子视图，切页签不丢已填内容（子视图被壳内部 `<keep-alive>` 缓存，各段 `el-form` 的校验器也一直可用）。⚠️ 布局层给表单路由的 `:key` 是「父路由 path + `?user`」：不加 key 时新增与编辑（同一个组件）会复用实例，切到另一个人时数据不重载。
+- 人员任职编辑：四列直接可编辑，**逐行保存**（不是整表提交）。前端只拿「这一页拉回来时的值」做脏检查，未改动时保存按钮置灰；后端再挡一次（五项与库一致 → 400），两边都不信对方的判断。失败保留用户输入不重拉，成功后只更新该行基线。
+  - `结束时间` 留空 = 在任，清空即可把离任撤回（`endTime: null` 是唯一能把列写回 `null` 的口径）。
+  - **主职是 `el-switch`**：打开并保存 = 把这条提为该人的主职，后端在同一事务里把他其它在任主职降为兼职（提交前有确认框说明会改哪一条），因此保存成功后要重拉本页（保持滚动位置）让同页被降级的那条跟着变。已离任的任职开关置灰（历史只留痕）。失败时开关回滚到原值 —— 主职失败原因基本都是「只能有一条」，留着会让人误以为改成功了。
+  - **主职行的结束时间锁定**：结束主职 = 这个人没有在任主职。要走就走「先把另一条在任任职设为主职（这条自动降为兼职）→ 再结束」。后端另有两道闸：结束唯一在任主职、取消唯一在任主职都返回 400 并提示先设新主职。
+  - 在「只看在任」下把某条设为离任后，列表会重拉一次让它消失，避免留在页面上误导。
+- 「任职列表」页签的提交口径：只提交**真改过**的那几条（基线按 `uoId` 存五项快照），置主职那条排最前（后端置主职先降旧的），「主职由开变关、别的没动」的行不提交（会被置主职那条顺手降级，单独提交只会撞 400）；中途失败即停，已成功的基线已回写，重试只发剩下的，并重拉任职（置主职可能已改了别人的行）。
 - 组织信息面板：`组织名称`(必填) / `组织编码`(只读) / `上级组织`(**只读**，调上级走概要行「移动」按钮，面板不提供入口) / `显示排序` / `组织类型`(radio 取自 `t_org.org_type` 1公司/2部门) / `备注` / `组织全称`(只读 textarea) / 状态与时间(只读)，按钮：保存修改、重置。
 - 保存时只提交**真正改过**的字段（后端 `update` 收到全 null 会报错），一个字段都没变直接提示「没有修改任何内容」，不产生空变更批次。
 - 下级组织的顺序 = `sort_no`（同级越小越前）：整行可拖，**松手即保存**，只能在本页内调（跨页要翻页再拖）。前端只提交本页编码顺序，`sort_no` 由服务端按全量序列重排 —— 页面看不到别的页，用页内序号直接写回会跟其它页撞值。
-- 作用于「当前组织」的操作集中在概要栏，顺序 `新建 / 更名 / 移动 / 停用|启用 / 撤销`：
-  - `新建`：弹窗字段与「组织信息」同构（名称 / 编码 / 上级 / 排序 / 类型 / 备注 / 全称 / 状态），编码只暴露后 3 位序号、全称随名称实时联动、排序默认同级序号、状态可单选 正常|停用|已撤销；打开时先取 `/x/org/createDefaults` 预填。
-  - `更名`：只提交 `orgName`，编码只读、全称按「上级全称 + / + 新名称」实时预览；名称没变时「确定」置灰（后端会回「提交值与当前一致」）；成功后重拉全量，树的节点文字与整棵子树全称一起刷新。
-  - `移动`：选新上级（`el-tree-select`，**候选里已剔除自己与整棵子树**，停用/已撤销置灰，移动不改编码所以不看层级上限）+ 可选「显示排序」；「移动后全称」实时预览，下方提示「上级与显示排序都没有变化，无需提交」时「确定」置灰。成功后重拉并 `revealNode` 定位到新位置。根组织没有上级，按钮直接置灰。
-  - `停用|启用`：只切 `org_status` 2↔1，不级联下级、不动人员；`撤销`：终态，前端二次确认并说明前置条件。
+- 作用于「当前组织」的操作全部收在概要行右侧**唯一的一个「操作」下拉**里，头部不再平铺任何按钮 —— 组织名与状态才是这行的主角。菜单顺序：`新建组织` / `更名` / `移动` ｜ ——分隔线—— `停用|启用` ｜ ——分隔线—— `撤销`（危险色）；菜单在 body 上渲染，样式走 `popper-class="org-more-menu"`：
+  - **前四项各是一条子路由**（`/home/create`、`/home/rename`、`/home/move`、`/home/user-add`，`meta.form=true`），跳转带 `?org=<code>`：表单页顶替页签区、页签条隐藏，布局层靠 `isFormRoute` 判断。做成路由而不是弹窗/抽屉的理由：刷新不丢、链接可转发、浏览器后退即「取消」、表单再长也有独立滚动区。表单页「返回 / 取消 / 提交成功」统一回 `OrgStore.state.lastTabPath`（布局层记的最后一个页签，默认 `/home/info`）。
+  - `新建组织`：字段与「组织信息」同构（名称 / 编码 / 上级 / 排序 / 类型 / 备注 / 全称 / 状态），编码只暴露后 3 位序号、全称随名称实时联动、排序默认同级序号、状态可单选 正常|停用|已撤销；进页面先取 `/x/org/createDefaults` 预填。当前组织停用或已撤销时菜单项置灰。成功后清树搜索词 → 选中新节点 → 拉树 → `reveal` 展开定位 → 回页签。
+  - `更名`：只提交 `orgName`，编码只读、全称按「上级全称 + / + 新名称」实时预览；名称没变时「保存」置灰（后端会回「提交值与当前一致」）；成功后重拉全量，树的节点文字与整棵子树全称一起刷新。
+  - `移动`：选新上级（`el-tree-select`，**候选里已剔除自己与整棵子树**，停用/已撤销置灰，移动不改编码所以不看层级上限）+ 可选「显示排序」；「移动后全称」实时预览，上级与排序都没变时「保存」置灰。成功后重拉并 `reveal` 定位到新位置。根组织没有上级：菜单项置灰（`title` 说明原因），深链进来直接退回页签。
+  - `停用|启用`：只切 `org_status` 2↔1，不级联下级、不动人员；菜单项文案随状态切换，已撤销时不出现。`撤销`：终态，二次确认并说明前置条件，菜单里用分割线独立成段 + 危险色。这两项只改一个状态，仍用 `ElMessageBox` 就地确认，不占页面；菜单项没有 loading 态，`toggleStatus` 自己用 `statusSaving` 挡连点。
+- 页签内容由子路由渲染，切换即换 URL，刷新/分享能停在同一个页签；表单页同理（带 `?org=`）。`<keep-alive :include>` 只缓存三个页签视图（各自 `defineOptions({name})` 声明名字）——**不能把整个 keep-alive 用 v-if 摘掉**，那样缓存会跟着销毁，页签的页码与搜索词全丢。
 - 页签内容由子路由渲染，切换即换 URL，刷新/分享能停在同一个页签。
 - dev 代理：`dev_backends.mjs` 里 `org: { api: '/api-org', url: 'http://localhost:7090' }`；访问 `http://localhost:4177/pages/smlj/org/index.html`。
 
@@ -341,6 +368,8 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 | 组织 | `POST /org/disable` | 停用（`org_status=2`），与撤销区分 |
 | 组织 | `POST /org/relation/rebuild` | 手动重建闭包（运维口；接口内部已自动重建） |
 | 用户 | `GET /x/org/users` ✅ | 某组织人员（**已分页**，`{rows,total,pageNo,pageSize}`），`is_direct` / `is_need_history` / `kw` 可选，见上 |
+| 任职 | `POST /x/org/user/update` ✅ | 改一条任职的主职 / 类型 / 开始 / 结束时间（人员列表行内编辑）；`endTime=null` 改回在任；`isPrimary=true` 会把同人其它在任主职降为兼职，取消 / 结束 / 离任任职置主职均被拒；不记组织变更批次，见上 |
+| 任职 | `POST /x/org/user/create` ✅ | 新增人员（人员列表「+」→ 表单页）：工号不存在则建账号，已存在则沿用；`user_id + org_code` 已有任职（含历史）返回「用户已存在」；停用 / 撤销组织拒收，见上 |
 | 用户 | `POST /org/user/page` | 工号/姓名/状态/组织（含子部门）筛选，分页 |
 | 用户 | `POST /org/user/save` | 新增/编辑；`pwd` 走 BCrypt，禁止回传明文 |
 | 用户 | `POST /org/user/resetPwd` | 重置密码，写 `pwd_update_time` |

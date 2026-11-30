@@ -7,6 +7,11 @@ import 'dayjs/locale/zh-cn';
 import VConsole from 'vconsole';
 // 模块级全局样式：下拉/树选择面板 teleport 到 body，scoped 样式命中不到
 import "./styles/org.css";
+// 服务式弹窗（ElMessageBox）的按需样式：它由 JS 直接调用、不经过模板，
+// 而 ElementPlusResolver 只认「模板里的 el-xxx」与「自动导入的 API」——
+// home.vue 里显式 import 的 ElMessageBox 编译期拿不到样式，弹窗于是成了无定位、
+// 无宽度的裸 div（挤在左上角、没有遮罩）。与 cghtz/main.js 是同一个坑，别删。
+import "element-plus/es/components/message-box/style/css";
 
 import {Switch} from "@/framework/services/LocaleService.js";
 
