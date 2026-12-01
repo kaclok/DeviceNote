@@ -179,11 +179,7 @@ onMounted(() => {
 }
 
 // 检测结果整行铺在输入框下面（el-form-item content 是 flex，不写 basis 会挤在同一行）；
-// 颜色 / 状态类在 form-page.scss 的 .check-result 里，这里不再重复一份
-.check-result {
-    flex: 1 0 100%;
-    margin-top: 4px;
-}
+// 颜色 / 状态类在 form-page.scss 的 .check-result 里，整块都从那来，这里不再重复一份
 
 // 段落标题（基础信息 / 任职）：一条虚线把账号字段与任职字段分开
 .section-title {
@@ -231,13 +227,6 @@ onMounted(() => {
             color: #334155;
             font-family: Consolas, Monaco, monospace;
         }
-    }
-
-    .meta-tip {
-        margin-top: 8px;
-        font-size: 11px;
-        color: #94a3b8;
-        line-height: 1.6;
     }
 }
 </style>

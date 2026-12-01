@@ -1,5 +1,5 @@
 <script setup lang="js">
-import {h, nextTick, provide} from "vue"
+import {nextTick, provide} from "vue"
 import {OrgStore} from "../system/OrgStore.js"
 import {SysX} from "../system/SysX.js"
 import {Singleton} from "@/framework/services/Singleton.js"
@@ -204,13 +204,10 @@ const isDirty = computed(() => !!baseline.value
     && (snap() !== baseline.value || dirtyPosts.value.length > 0))
 
 /**
- * 「工号已存在」的统一提示（顶部 toast，2s 自动收掉）：
+ * 「工号已存在」的统一提示（顶部 toast）：
  * 新增人员页的「检测工号」按钮和「添加」提交前的拦截共用这一份，文案只有一个出处。
- * 填了姓名又与库中对不上时追加一句橙字 —— 大概率是工号打错（会挂到别人名下）。
  */
 function warnUserExists(d) {
-    const typed = (form.userName || '').trim()
-    const mismatch = !!typed && !!d.userName && typed !== d.userName
     ElMessage.success(`工号${d.userId}（${d.userName}）已存在`)
 }
 

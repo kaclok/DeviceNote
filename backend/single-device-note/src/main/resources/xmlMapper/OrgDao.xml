@@ -51,33 +51,6 @@
 
     <!-- ================= 查询 ================= -->
 
-    <!--
-        子组织列表：一次 join 走闭包表，不用递归 CTE / 应用层 BFS。
-        闭包表里 distance = 0 是组织自身，所以先 distance > 0 把自己排除；
-        is_direct_children = true 时再收窄到 distance = 1。
-        排序先按 distance 分层、层内按 sort_no：保证父节点一定排在其子节点之前，前端可顺序建树。
-    -->
-    <select id="queryChildren" resultMap="orgMap">
-        select o.org_code,
-               o.org_name,
-               o.org_full_name,
-               o.parent_org_code,
-               o.org_type,
-               o.org_status,
-               o.sort_no,
-               o.remark,
-               o.create_time,
-               o.update_time,
-               r.distance
-        from public.t_org_relation r
-                 join public.t_org o on o.org_code = r.descendant_code
-        where r.ancestor_code = #{org_code}
-          and r.distance &gt; 0
-        <if test="is_direct_children">
-            and r.distance = 1
-        </if>
-        order by r.distance, o.sort_no, o.org_code
-    </select>
 
     <!--
         直系子组织分页（管理列表用）：只取 parent_org_code = 该组织，排除已撤销。
@@ -395,24 +368,19 @@
         只更新真正变化的行，减少触发器与 WAL 开销。
     -->
     <update id="refreshFullNameTree">
-        with recursive sub(org_code, full_name) as (
-            select o.org_code,
-                   case
-                       when #{prefix_full_name} = '' then o.org_name
-                       else #{prefix_full_name} || '/' || o.org_name
-                       end
+        with recursive sub as (
+            select o.org_code
             from public.t_org o
             where o.org_code = #{org_code}
             union all
-            select o.org_code, s.full_name || '/' || o.org_name
+            select o.org_code
             from public.t_org o
                      join sub s on o.parent_org_code = s.org_code
         )
         update public.t_org t
-        set org_full_name = s.full_name
-        from sub s
-        where t.org_code = s.org_code
-          and t.org_full_name is distinct from s.full_name
+        set org_full_name = public.org_full_name_from_company(t.org_code)
+        where t.org_code in (select org_code from sub)
+          and t.org_full_name is distinct from public.org_full_name_from_company(t.org_code)
     </update>
 
     <update id="updateStatus">

@@ -153,7 +153,9 @@ function onDrop(i) {
 </script>
 
 <template>
-    <div class="dsl" :class="{disabled}">
+    <div class="dsl" :class="{disabled, resizing: resizing >= 0}">
+        <!-- 拖动列宽时的贯穿线：从表头一直划到列表底部，边界落在哪一眼可见（el-table 同款） -->
+        <div v-if="resizing >= 0" class="dsl-resize-line" :style="{left: handleLeft(resizing) + 'px'}"/>
         <div v-if="$slots.head" ref="headRef" class="dsl-row dsl-head" :class="{sticky: stickyHead}"
              :style="{gridTemplateColumns: gridCols}">
             <slot name="head"/>
@@ -185,6 +187,7 @@ function onDrop(i) {
 
 <style lang="scss" scoped>
 .dsl {
+    position: relative;
     border: 1px solid #e2e8f0;
     border-radius: 8px;
 
@@ -237,7 +240,7 @@ function onDrop(i) {
         }
     }
 
-    // 列边界手柄：平时隐形，悬停 / 拖动时露一条蓝线（比整块变色克制）
+    // 列边界手柄：平时表头上就露一条浅灰竖线（边界在哪不用猜），悬停变蓝，拖动时另有贯穿线
     .dsl-resizer {
         position: absolute;
         top: 0;
@@ -254,13 +257,25 @@ function onDrop(i) {
             bottom: 6px;
             left: 4px;
             width: 1px;
-            background: transparent;
+            background: #dbe3ee;
         }
 
         &:hover::after,
         &.active::after {
-            background: #93b4f0;
+            background: #7ea3ee;
         }
+    }
+
+    // 拖动中的贯穿线：2px 蓝线从表头划到列表底部，跟着手柄实时走
+    .dsl-resize-line {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        transform: translateX(-50%);
+        background: #93b4f0;
+        pointer-events: none;
+        z-index: 3;
     }
 
     .dsl-empty {

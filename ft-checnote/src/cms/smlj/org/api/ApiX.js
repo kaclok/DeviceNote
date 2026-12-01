@@ -14,16 +14,6 @@ export class ApiX {
         return axiosR.get("x/org/all", {params: paras, signal})
     }
 
-    // 单个组织详情（编辑面板回显）
-    static getOrg(paras, signal) {
-        return axiosR.get("x/org/get", {params: paras, signal})
-    }
-
-    // 子组织列表（is_direct_children 默认 true）
-    static getChildren(paras, signal) {
-        return axiosR.get("x/org/children", {params: paras, signal})
-    }
-
     // 直系子组织分页：{org_code, pageNo, pageSize} → {rows,total,pageNo,pageSize}，行内带 userCount
     static getChildOrgsPage(paras, signal) {
         return axiosR.get("x/org/childrenPage", {params: paras, signal})

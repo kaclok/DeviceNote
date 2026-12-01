@@ -81,18 +81,6 @@ public class CUserOrg {
         }
     }
 
-    /** 单个组织详情（编辑面板回显用）。不存在返回空 data。 */
-    @GetMapping("/org/get")
-    public Result<TOrg> get(@RequestParam("org_code") String orgCode) {
-        try {
-            if (orgCode == null || orgCode.isBlank()) return Result.fail("org_code 不能为空");
-            return Result.success(orgService.queryOrg(orgCode.trim()));
-        } catch (Exception e) {
-            log.error("查询组织详情失败 org_code={}", orgCode, e);
-            return Result.fail(e.getMessage());
-        }
-    }
-
     /**
      * 某组织的人员列表（分页）。
      * is_direct = true（默认）→ 只要挂在本组织的人，不含子部门 / 孙部门；

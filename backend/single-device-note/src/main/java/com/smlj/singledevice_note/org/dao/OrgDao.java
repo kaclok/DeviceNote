@@ -25,9 +25,6 @@ public interface OrgDao {
 
     /* ================= 查询 ================= */
 
-    List<TOrg> queryChildren(@Param("org_code") String orgCode,
-                             @Param("is_direct_children") boolean isDirectChildren);
-
     /** 直系子组织一页（含在任人数 userCount），排除已撤销 */
     List<TOrg> queryChildOrgsPage(@Param("org_code") String orgCode,
                                   @Param("offset") int offset,
@@ -116,11 +113,12 @@ public interface OrgDao {
                      @Param("sort_no") Integer sortNo);
 
     /**
-     * 以 orgCode 为根重算整棵子树的 org_full_name：
-     * 根节点 = prefix + '/' + org_name（prefix 为空则只取 org_name），子节点依次向下拼接。
+     * 以 orgCode 为根重算整棵子树的 org_full_name。
+     * 口径只有一份：库函数 public.org_full_name_from_company —— 「从所属公司（org_type=1）起用 / 拼到当前组织」，
+     * 公司节点就是它自己的名字。Java 侧不再拼字符串，避免两处规则各写一套后分叉。
+     * ⚠️ 依赖库函数（见 backend/db/org/查询/15 组织全称函数（从所属公司起）.sql），换库要先执行该脚本。
      */
-    int refreshFullNameTree(@Param("org_code") String orgCode,
-                            @Param("prefix_full_name") String prefixFullName);
+    int refreshFullNameTree(@Param("org_code") String orgCode);
 
     int updateStatus(@Param("org_code") String orgCode,
                      @Param("org_status") Integer orgStatus);

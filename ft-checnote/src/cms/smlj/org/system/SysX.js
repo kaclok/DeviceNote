@@ -24,16 +24,6 @@ class SysX {
         })
     }
 
-    async getOrg(paras, signal, onBefore, onAfter) {
-        onBefore?.()
-        ApiX.getOrg(paras, signal).then(succ => {
-            onAfter?.(true, succ.data)
-        }).catch(fail => {
-            if (isCanceled(fail)) return
-            onAfter?.(false, fail)
-        })
-    }
-
     async getOrgUsers(paras, signal, onBefore, onAfter) {
         onBefore?.()
         ApiX.getOrgUsers(paras, signal).then(succ => {

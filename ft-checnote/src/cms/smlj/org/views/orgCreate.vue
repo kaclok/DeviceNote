@@ -112,10 +112,12 @@ function checkOrgCode() {
     })
 }
 
-// 组织全称 = 上级全称 + 「/」+ 名称，随名称实时变（只读；落库时后端按同一规则再算一次）
+// 组织全称 = 从所属公司（org_type=1）起用 / 拼到本节点，与后端库函数同一口径；
+// 本节点是公司时只有自己的名字（只读，落库由后端按同一规则再算一次）
 const fullName = computed(() => {
-    const p = defaults.value.parentOrgFullName || ''
     const n = (form.value.orgName || '').trim()
+    if (form.value.orgType === 1) return n
+    const p = defaults.value.parentOrgFullName || ''
     if (!p) return n
     return n ? `${p}/${n}` : `${p}/`
 })

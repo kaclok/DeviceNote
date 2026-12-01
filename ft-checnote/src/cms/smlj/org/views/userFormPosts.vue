@@ -1,6 +1,7 @@
 <script setup lang="js">
 import gd from "../data/gd.json"
 import {fmtTime} from "../system/Dict.js"
+import {OrgStore} from "../system/OrgStore.js"
 
 defineOptions({name: 'userFormPosts'})
 
@@ -8,7 +9,9 @@ defineOptions({name: 'userFormPosts'})
  * 人员资料 · 任职列表（子路由 /home/user-edit/list，仅编辑模式）
  *
  * 该工号在 t_user_org 里的**全部**任职（含已离任与跨部门兼岗，后端按在任优先排）。
- * 「当前任职」= end_time 为空的那几条：整行高亮 + 状态列打标，翻历史时一眼能看出还在任的是哪几条。
+ * 两种行态用颜色分开，不再单开状态列（列表宽一点，信息都在行上）：
+ *   在任（end_time 为空）→ 淡蓝底 + 蓝色左竖线；
+ *   当前选中部门的那条 → 琥珀底 + 琥珀左竖线 + 组织名后「当前部门」小标（两者同时成立时按它显示）。
  *
  * 主职 / 任职类型 / 结束时间 / 任职备注就地改，由页脚「保存」连同「基本信息」一起提交；
  * 所属组织与开始时间只读（调岗走组织移动，开始时间要到人员列表行内改）——
@@ -18,8 +21,6 @@ defineOptions({name: 'userFormPosts'})
  * 脏检查 / 提交顺序 / 主职转移的确认都在壳 userForm.vue 里：这一页只负责渲染与开关的可点性。
  */
 const {posts, loadingPosts} = inject('userFormCtx')
-const router = useRouter()
-const route = useRoute()
 
 /* ---------------- 前端分页 ----------------
  * 数据源是壳层一次拉回的全量任职（含历史），就地改的脏检查 / 提交也都在壳层对着全量做，
@@ -37,10 +38,15 @@ watch([() => posts.value.length, pageSize], () => {
     if (page.value > max) page.value = max
 })
 
-const activeCount = computed(() => posts.value.filter(p => !p.endTime).length)
+// 当前选中组织（左侧树）：这条任职就挂在这个部门下时，整行打琥珀标记
+const hereCode = computed(() => OrgStore.currentOrg.value?.orgCode || '')
+const isHere = row => !!hereCode.value && row.orgCode === hereCode.value
 
-// 在任行高亮：从「已离任」的行里跳出来
-const rowClass = ({row}) => row.endTime ? '' : 'is-current'
+// 在任行淡蓝、当前部门行琥珀（两种同时成立时琥珀优先，CSS 顺序在后覆盖）
+const rowClass = ({row}) => [
+    row.endTime ? '' : 'is-current',
+    isHere(row) ? 'is-here' : '',
+].filter(Boolean).join(' ')
 
 // 是否「他当前唯一的主职」：库里不允许把唯一主职直接取消（这人就变成有任职却没主职了），
 // 所以这一行的开关点不动；想换主职请先打开另一条在任任职。
@@ -78,17 +84,14 @@ function primaryTip(row) {
                 <template #default="{row}">
                     <el-tooltip placement="top" :content="row.orgFullName || row.orgName" :show-after="250">
                         <span class="org-cell">
-                            <span class="org-name">{{ row.orgName }}</span>
+                            <span class="org-line">
+                                <span class="org-name">{{ row.orgName }}</span>
+                                <!-- 当前选中部门的任职：这一行是本页最重要的定位点 -->
+                                <span v-if="isHere(row)" class="here-tag">当前部门</span>
+                            </span>
                             <em v-if="orgParent(row)" class="org-parent">{{ orgParent(row) }}</em>
                         </span>
                     </el-tooltip>
-                </template>
-            </el-table-column>
-            <!-- 当前任职的特殊标识：在任 = 没有结束时间 -->
-            <el-table-column label="状态" width="92" align="center">
-                <template #default="{row}">
-                    <el-tag v-if="!row.endTime" size="small" type="success" effect="light">当前任职</el-tag>
-                    <el-tag v-else size="small" type="info" effect="plain">已离任</el-tag>
                 </template>
             </el-table-column>
             <el-table-column label="主职" width="72" align="center">
@@ -148,31 +151,36 @@ function primaryTip(row) {
         justify-content: center;
     }
 
-    .list-tip {
-        margin-bottom: 8px;
-        font-size: 11px;
-        color: #94a3b8;
-        line-height: 1.6;
-    }
-
-    .add-link {
-        height: auto;
-        font-size: 11px;
-        padding: 0 2px;
-        vertical-align: baseline;
-    }
-
     .org-cell {
         display: block;
         cursor: default;
         line-height: 1.4;
     }
 
+    // 组织名与「当前部门」小标同一行；名字自己负责省略号，标签不压缩
+    .org-line {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+    }
+
     .org-name {
-        display: block;
+        min-width: 0;
         overflow: hidden;
         white-space: nowrap;
         text-overflow: ellipsis;
+    }
+
+    .here-tag {
+        flex: none;
+        padding: 0 5px;
+        font-size: 10px;
+        line-height: 16px;
+        color: #b45309;
+        background: #fef3c7;
+        border: 1px solid #fde68a;
+        border-radius: 8px;
     }
 
     // 直属上级公司：各公司同名的部门（都叫「公司领导」）去掉编码列后只能靠它区分，
@@ -191,13 +199,22 @@ function primaryTip(row) {
         color: #94a3b8;
     }
 
-    // 当前任职（end_time 为空）：左边一条主色竖线 + 淡底色，跟已离任的行分开
+    // 在任（end_time 为空）：淡蓝底 + 蓝色左竖线，跟已离任的行分开
     :deep(.el-table__body tr.is-current > td.el-table__cell) {
         background: #f2f8ff;
     }
 
     :deep(.el-table__body tr.is-current > td.el-table__cell:first-child) {
         box-shadow: inset 3px 0 0 #3b82f6;
+    }
+
+    // 当前选中部门的任职：琥珀底 + 琥珀左竖线；与在任重叠时以它为准（写在后面覆盖）
+    :deep(.el-table__body tr.is-here > td.el-table__cell) {
+        background: #fffaf0;
+    }
+
+    :deep(.el-table__body tr.is-here > td.el-table__cell:first-child) {
+        box-shadow: inset 3px 0 0 #f59e0b;
     }
 }
 </style>

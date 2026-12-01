@@ -36,10 +36,13 @@ const parentFullName = computed(() => {
     return orgState.rows.find(o => o.orgCode === p)?.orgFullName || ''
 })
 
+// 全称口径与后端一致：从所属公司（org_type=1）起用 / 拼到当前组织；公司节点只有自己的名字
 const fullName = computed(() => {
+    const o = currentOrg.value
     const n = (form.value.orgName || '').trim()
+    if (!n) return ''
+    if (o?.orgType === 1) return n
     const p = parentFullName.value
-    if (!n) return p ? `${p}/` : ''
     return p ? `${p}/${n}` : n
 })
 

@@ -115,7 +115,9 @@ public class OrgChangeService {
         TOrg org = new TOrg();
         org.setOrgCode(code);
         org.setOrgName(name);
-        org.setOrgFullName(joinFull(parent.getOrgFullName(), name));
+        // 全称先按名称占位：插完由 refreshFullNameTree 统一按库函数口径算（见下），
+        // Java 侧不再拼「上级全称 + '/'」，否则就是第二份规则，改一处必漏另一处
+        org.setOrgFullName(name);
         org.setParentOrgCode(parentCode);
         org.setOrgType(type);
         org.setOrgStatus(status);
@@ -123,6 +125,8 @@ public class OrgChangeService {
         org.setSortNo(req.getSortNo() == null ? seq : req.getSortNo());
         org.setRemark(req.getRemark());
         orgDao.insertOrg(org);
+        // 口径：从所属公司（org_type=1）起用 / 拼到本节点；公司节点就是它自己的名字
+        orgDao.refreshFullNameTree(code);
 
         String batchNo = record(OrgChangeType.CREATE, req,
                 "新建：" + parent.getOrgName() + " / " + name
@@ -230,8 +234,8 @@ public class OrgChangeService {
 
         orgDao.updateOrg(patch);
 
-        // 改名会让整棵子树的 org_full_name 失效，必须从本节点往下重算
-        if (nameChanged) orgDao.refreshFullNameTree(code, prefixOf(old));
+        // 改名会让整棵子树的 org_full_name 失效，必须从本节点往下按口径重算
+        if (nameChanged) orgDao.refreshFullNameTree(code);
 
         String title = nameChanged
                 ? "更名：" + old.getOrgName() + " → " + name
@@ -267,9 +271,9 @@ public class OrgChangeService {
         }
 
         orgDao.updateParent(code, newParentCode, req.getSortNo());
-        // 前缀必须是「新上级的完整全名」：本节点的全名 = 新上级全名 + '/' + 本节点名。
-        // 注意不能写成 prefixOf(newParent)，那是新上级自己的上级前缀，会少拼接一层。
-        orgDao.refreshFullNameTree(code, newParent.getOrgFullName());
+        // 换了上级，整棵子树的所属公司/层级都可能变 —— 按口径重算（不能只换前缀：
+        // 公司挪到公司下面时它自己的全称就该只剩自己的名字，靠拼字符串做不到）
+        orgDao.refreshFullNameTree(code);
         orgDao.rebuildRelation();
 
         String batchNo = record(OrgChangeType.MOVE, req,
@@ -316,7 +320,7 @@ public class OrgChangeService {
             // 下级组织整体上挂到目标组织，并重算子树全名
             for (String child : orgDao.queryChildCodes(s)) {
                 orgDao.updateParent(child, targetCode, null);
-                orgDao.refreshFullNameTree(child, target.getOrgFullName());
+                orgDao.refreshFullNameTree(child);
             }
             orgDao.updateStatus(s, STATUS_REVOKED);
         }
@@ -390,13 +394,15 @@ public class OrgChangeService {
             TOrg org = new TOrg();
             org.setOrgCode(code);
             org.setOrgName(name);
-            org.setOrgFullName(joinFull(parent.getOrgFullName(), name));
+            // 同 create：先占位，落库后由 refreshFullNameTree 按唯一口径算全称
+            org.setOrgFullName(name);
             org.setParentOrgCode(parent.getOrgCode());
             org.setOrgType(t.getOrgType() == null ? source.getOrgType() : t.getOrgType());
             org.setOrgStatus(STATUS_NORMAL);
             org.setSortNo(t.getSortNo() == null ? 0 : t.getSortNo());
             org.setRemark(t.getRemark());
             orgDao.insertOrg(org);
+            orgDao.refreshFullNameTree(code);
 
             List<String> uids = userGroups.get(i);
             if (!uids.isEmpty()) orgDao.moveUserPosts(sourceCode, code, uids);
@@ -810,22 +816,6 @@ public class OrgChangeService {
 
     private void checkName(String name) {
         if (name.length() > 100) throw err("组织名称不能超过 100 字");
-    }
-
-    /** 取自己的上级全名前缀：'A/B/本节点' → 'A/B'；根节点返回 '' */
-    private String prefixOf(TOrg org) {
-        String full = org.getOrgFullName();
-        String name = org.getOrgName();
-        if (!StringUtils.hasText(full) || !StringUtils.hasText(name)) return "";
-        if (full.equals(name)) return "";
-        String suffix = "/" + name;
-        if (full.endsWith(suffix)) return full.substring(0, full.length() - suffix.length());
-        int i = full.lastIndexOf('/');
-        return i > 0 ? full.substring(0, i) : "";
-    }
-
-    private String joinFull(String prefix, String name) {
-        return StringUtils.hasText(prefix) ? prefix + "/" + name : name;
     }
 
     private String newBatchNo() {

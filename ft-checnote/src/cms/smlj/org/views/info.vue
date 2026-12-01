@@ -2,7 +2,7 @@
 import {OrgStore} from "../system/OrgStore.js"
 import {SysX} from "../system/SysX.js"
 import gd from "../data/gd.json"
-import {fmtTime, orgStatusMeta, orgTypeMeta} from "../system/Dict.js"
+import {fmtTime, orgStatusMeta} from "../system/Dict.js"
 import {Singleton} from "@/framework/services/Singleton.js"
 import {ElMessage} from "element-plus"
 import {notifyError} from "@/framework/services/net/NwCodeMap.js"

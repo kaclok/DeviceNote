@@ -48,6 +48,8 @@ const newParent = computed(() => {
 const fullName = computed(() => {
     const o = currentOrg.value
     if (!o) return ''
+    // 公司节点挪到哪儿都只叫自己的名字（口径见库函数 org_full_name_from_company）
+    if (o.orgType === 1) return o.orgName
     const p = newParent.value?.orgFullName || ''
     return p ? `${p}/${o.orgName}` : o.orgName
 })

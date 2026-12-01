@@ -17,16 +17,6 @@ import java.util.Map;
 public class OrgService {
     private final OrgDao orgDao;
 
-    /**
-     * 子组织列表。
-     * isDirectChildren = true  → 直接下级；
-     * isDirectChildren = false → 以 orgCode 为根的全部后代（子、孙……任意层级）。
-     * 两种都查闭包表，只是 distance 条件不同。
-     */
-    public List<TOrg> queryChildren(String orgCode, boolean isDirectChildren) {
-        return orgDao.queryChildren(orgCode, isDirectChildren);
-    }
-
     /** 全量组织（默认排除已撤销），前端一次取回建树 */
     public List<TOrg> queryAll(boolean isNeedRevoked) {
         return orgDao.queryAll(isNeedRevoked);
