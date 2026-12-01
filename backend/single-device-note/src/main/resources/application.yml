@@ -71,10 +71,10 @@ spring:
     default-property-inclusion: NON_EMPTY       # NON_EMPTY 会过滤空集合，而 NON_NULL 只过滤 null，空集合会被正常序列化为 [] / {}
 
     # 关键配置：关闭时间戳模式 —— 不关的话 LocalDate 会被序列化成 [2018,4,11] 数组，前端日期组件无法识别
-    serialization:
-      write-dates-as-timestamps: false
+    # serialization:
+      # write-dates-as-timestamps: false
     # 时区
-    time-zone: Asia/Shanghai
+    # time-zone: Asia/Shanghai
 
   devtools:
     restart:

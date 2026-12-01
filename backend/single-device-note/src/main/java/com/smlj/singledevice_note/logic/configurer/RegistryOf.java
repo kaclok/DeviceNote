@@ -34,7 +34,7 @@ import java.util.List;
 public class RegistryOf implements WebMvcConfigurer {
     private final TokenInterceptor tokenInterceptor;
     private final SignInterceptor signInterceptor;
-    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+    /*private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
     // 用 Spring Boot 自动配置的 ObjectMapper（应用 yml 的 NON_EMPTY、ISO 日期等配置）替换
     // 默认 JSON 转换器里的裸 mapper。不替换的话 write-dates-as-timestamps 走 jackson 原生默认(true)，
@@ -46,7 +46,7 @@ public class RegistryOf implements WebMvcConfigurer {
                 converters.set(i, new org.springframework.http.converter.json.MappingJackson2HttpMessageConverter(objectMapper));
             }
         }
-    }
+    }*/
 
     // 侧重于处理接口参数
     // Formatter 优先于 Converter
