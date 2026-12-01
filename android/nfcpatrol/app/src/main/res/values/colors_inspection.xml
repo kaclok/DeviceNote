@@ -37,4 +37,7 @@
     <color name="insp_red_50">#FCEBEB</color>
     <color name="insp_red_800">#A32D2D</color>
 
+    <!-- 抽屉遮罩 -->
+    <color name="insp_scrim">#66000000</color>
+
 </resources>

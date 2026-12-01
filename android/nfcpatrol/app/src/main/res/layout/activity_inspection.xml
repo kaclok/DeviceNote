@@ -1,23 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    NFC 巡检录入主界面
-    - 顶部: MaterialToolbar 显示巡检点信息
-    - 中部: NestedScrollView 包含 4 个巡检项卡片
-    - 底部: 居中"提交"按钮
+    NFC 巡检录入主界面（按位号录入）
 
-    每个卡片结构:
-        MaterialCardView
-        └─ LinearLayout (vertical)
-           ├─ LinearLayout (horizontal) — 勾选框 + 标签 + 提示 + 状态
-           ├─ View (1dp 分隔线)
-           └─ LinearLayout (vertical, visibility=gone) — 展开区域, 动态添加位号行
+    结构:
+    ├─ AppBarLayout / MaterialToolbar     顶部标题
+    ├─ RecyclerView  rvPositions          位号列表，每项显示 位号 + 位号名称
+    ├─ MaterialButton btnSubmit           底部提交按钮（提交全部位号）
+    ├─ View vScrim                        抽屉遮罩，点击关闭抽屉
+    └─ LinearLayout drawerPanel           右侧半屏抽屉，录入单个位号的巡检数据
+
+    抽屉宽度由 app:layout_constraintWidth_percent 控制（当前 0.88，
+    想再宽/再窄改这个值即可，不需要动 Java 代码）。
 -->
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/main"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
     android:background="@color/insp_bg_tertiary"
     tools:context=".logic.activity.InspectionActivity">
 
@@ -35,381 +35,596 @@
             android:layout_height="?attr/actionBarSize"
             android:background="@color/insp_surface"
             app:subtitle="@string/insp_subtitle"
-            app:titleTextColor="@color/insp_text_primary"
-            app:subtitleTextColor="@color/insp_text_tertiary" />
+            app:subtitleTextColor="@color/insp_text_tertiary"
+            app:titleTextColor="@color/insp_text_primary" />
 
     </com.google.android.material.appbar.AppBarLayout>
 
-    <!-- ==================== 滚动内容区 ==================== -->
-    <androidx.core.widget.NestedScrollView
-        android:id="@+id/scrollView"
+    <!-- ==================== 位号列表 ==================== -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rvPositions"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:fillViewport="true"
-        app:layout_constraintTop_toBottomOf="@id/appBarLayout"
+        android:clipToPadding="false"
+        android:paddingTop="4dp"
+        android:paddingBottom="8dp"
+        app:layout_constraintBottom_toTopOf="@id/pagerBar"
+        app:layout_constraintTop_toBottomOf="@id/appBarLayout" />
+
+    <!-- ==================== 分页条 ==================== -->
+    <LinearLayout
+        android:id="@+id/pagerBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/insp_surface"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="4dp"
         app:layout_constraintBottom_toTopOf="@id/btnSubmit">
 
-        <LinearLayout
-            android:layout_width="match_parent"
+        <TextView
+            android:id="@+id/btnPrevPage"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingTop="4dp"
-            android:paddingBottom="8dp">
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="6dp"
+            android:text="@string/insp_page_prev"
+            android:textColor="@color/insp_text_secondary"
+            android:textSize="12sp" />
 
-            <!-- ============ 卡片 1: 震动情况 ============ -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardVibration"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="12dp"
-                android:layout_marginVertical="4dp"
-                app:cardBackgroundColor="@color/insp_surface"
-                app:cardCornerRadius="10dp"
-                app:strokeColor="@color/insp_border_tertiary"
-                app:strokeWidth="1dp">
+        <TextView
+            android:id="@+id/tvPageInfo"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:textColor="@color/insp_text_tertiary"
+            android:textSize="12sp"
+            tools:text="1 / 3 · 共 12 条" />
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical">
+        <TextView
+            android:id="@+id/btnNextPage"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="6dp"
+            android:text="@string/insp_page_next"
+            android:textColor="@color/insp_text_secondary"
+            android:textSize="12sp" />
 
-                    <!-- 头部: 勾选框 + 标签 + 提示 + 状态 -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical"
-                        android:paddingHorizontal="16dp"
-                        android:paddingVertical="14dp">
-
-                        <com.google.android.material.checkbox.MaterialCheckBox
-                            android:id="@+id/cbVibration"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:minWidth="0dp"
-                            android:minHeight="0dp"
-                            android:padding="0dp"
-                            app:buttonTint="@color/insp_teal_600" />
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/insp_vibration"
-                            android:textSize="12sp"
-                            android:textStyle="bold"
-                            android:textColor="@color/insp_text_primary" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/insp_check_hint"
-                            android:textSize="11sp"
-                            android:textColor="@color/insp_text_tertiary"
-                            android:layout_marginEnd="8dp" />
-
-                        <TextView
-                            android:id="@+id/tvStatusVibration"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/insp_status_normal"
-                            android:textSize="10sp"
-                            android:paddingHorizontal="8dp"
-                            android:paddingVertical="2dp"
-                            android:background="@drawable/bg_status_normal"
-                            android:textColor="@color/insp_green_800" />
-
-                    </LinearLayout>
-
-                    <!-- 分隔线 -->
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:background="@color/insp_border_light" />
-
-                    <!-- 展开区域: 动态添加位号行 -->
-                    <LinearLayout
-                        android:id="@+id/expandVibration"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:visibility="gone"
-                        android:paddingHorizontal="16dp"
-                        android:paddingTop="4dp"
-                        android:paddingBottom="12dp"
-                        android:divider="@drawable/divider_light"
-                        android:showDividers="middle" />
-
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- ============ 卡片 2: 温度情况 ============ -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardTemperature"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="12dp"
-                android:layout_marginVertical="4dp"
-                app:cardBackgroundColor="@color/insp_surface"
-                app:cardCornerRadius="10dp"
-                app:strokeColor="@color/insp_border_tertiary"
-                app:strokeWidth="1dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical"
-                        android:paddingHorizontal="16dp"
-                        android:paddingVertical="14dp">
-
-                        <com.google.android.material.checkbox.MaterialCheckBox
-                            android:id="@+id/cbTemperature"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:minWidth="0dp"
-                            android:minHeight="0dp"
-                            android:padding="0dp"
-                            app:buttonTint="@color/insp_teal_600" />
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/insp_temperature"
-                            android:textSize="12sp"
-                            android:textStyle="bold"
-                            android:textColor="@color/insp_text_primary" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/insp_check_hint"
-                            android:textSize="11sp"
-                            android:textColor="@color/insp_text_tertiary"
-                            android:layout_marginEnd="8dp" />
-
-                        <TextView
-                            android:id="@+id/tvStatusTemperature"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/insp_status_normal"
-                            android:textSize="10sp"
-                            android:paddingHorizontal="8dp"
-                            android:paddingVertical="2dp"
-                            android:background="@drawable/bg_status_normal"
-                            android:textColor="@color/insp_green_800" />
-
-                    </LinearLayout>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:background="@color/insp_border_light" />
-
-                    <LinearLayout
-                        android:id="@+id/expandTemperature"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:visibility="gone"
-                        android:paddingHorizontal="16dp"
-                        android:paddingTop="4dp"
-                        android:paddingBottom="12dp"
-                        android:divider="@drawable/divider_light"
-                        android:showDividers="middle" />
-
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- ============ 卡片 3: 油位情况 ============ -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardOilLevel"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="12dp"
-                android:layout_marginVertical="4dp"
-                app:cardBackgroundColor="@color/insp_surface"
-                app:cardCornerRadius="10dp"
-                app:strokeColor="@color/insp_border_tertiary"
-                app:strokeWidth="1dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical"
-                        android:paddingHorizontal="16dp"
-                        android:paddingVertical="14dp">
-
-                        <com.google.android.material.checkbox.MaterialCheckBox
-                            android:id="@+id/cbOilLevel"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:minWidth="0dp"
-                            android:minHeight="0dp"
-                            android:padding="0dp"
-                            app:buttonTint="@color/insp_teal_600" />
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/insp_oil_level"
-                            android:textSize="12sp"
-                            android:textStyle="bold"
-                            android:textColor="@color/insp_text_primary" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/insp_check_hint"
-                            android:textSize="11sp"
-                            android:textColor="@color/insp_text_tertiary"
-                            android:layout_marginEnd="8dp" />
-
-                        <TextView
-                            android:id="@+id/tvStatusOilLevel"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/insp_status_normal"
-                            android:textSize="10sp"
-                            android:paddingHorizontal="8dp"
-                            android:paddingVertical="2dp"
-                            android:background="@drawable/bg_status_normal"
-                            android:textColor="@color/insp_green_800" />
-
-                    </LinearLayout>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:background="@color/insp_border_light" />
-
-                    <LinearLayout
-                        android:id="@+id/expandOilLevel"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:visibility="gone"
-                        android:paddingHorizontal="16dp"
-                        android:paddingTop="4dp"
-                        android:paddingBottom="12dp"
-                        android:divider="@drawable/divider_light"
-                        android:showDividers="middle" />
-
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- ============ 卡片 4: 其他情况 ============ -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardOther"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="12dp"
-                android:layout_marginVertical="4dp"
-                app:cardBackgroundColor="@color/insp_surface"
-                app:cardCornerRadius="10dp"
-                app:strokeColor="@color/insp_border_tertiary"
-                app:strokeWidth="1dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical"
-                        android:paddingHorizontal="16dp"
-                        android:paddingVertical="14dp">
-
-                        <com.google.android.material.checkbox.MaterialCheckBox
-                            android:id="@+id/cbOther"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:minWidth="0dp"
-                            android:minHeight="0dp"
-                            android:padding="0dp"
-                            app:buttonTint="@color/insp_teal_600" />
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/insp_other"
-                            android:textSize="12sp"
-                            android:textStyle="bold"
-                            android:textColor="@color/insp_text_primary" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/insp_check_hint"
-                            android:textSize="11sp"
-                            android:textColor="@color/insp_text_tertiary"
-                            android:layout_marginEnd="8dp" />
-
-                        <TextView
-                            android:id="@+id/tvStatusOther"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/insp_status_normal"
-                            android:textSize="10sp"
-                            android:paddingHorizontal="8dp"
-                            android:paddingVertical="2dp"
-                            android:background="@drawable/bg_status_normal"
-                            android:textColor="@color/insp_green_800" />
-
-                    </LinearLayout>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:background="@color/insp_border_light" />
-
-                    <LinearLayout
-                        android:id="@+id/expandOther"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:visibility="gone"
-                        android:paddingHorizontal="16dp"
-                        android:paddingTop="4dp"
-                        android:paddingBottom="12dp"
-                        android:divider="@drawable/divider_light"
-                        android:showDividers="middle" />
-
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-        </LinearLayout>
-    </androidx.core.widget.NestedScrollView>
+    </LinearLayout>
 
     <!-- ==================== 底部提交按钮 ==================== -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnSubmit"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="@string/insp_submit"
-        android:textSize="14sp"
-        android:paddingVertical="12dp"
         android:layout_marginHorizontal="16dp"
         android:layout_marginBottom="12dp"
+        android:paddingVertical="12dp"
+        android:text="@string/insp_submit"
+        android:textSize="14sp"
         app:backgroundTint="@color/insp_teal_600"
         app:cornerRadius="8dp"
         app:layout_constraintBottom_toBottomOf="parent" />
+
+    <!-- ==================== 抽屉遮罩 ==================== -->
+    <View
+        android:id="@+id/vScrim"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="@color/insp_scrim"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <!-- ==================== 右侧半屏抽屉 ==================== -->
+    <!-- visibility=invisible：参与测量但不绘制，便于拿到真实宽度做滑动动画 -->
+    <LinearLayout
+        android:id="@+id/drawerPanel"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="@color/insp_surface"
+        android:elevation="16dp"
+        android:orientation="vertical"
+        android:visibility="invisible"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintHorizontal_bias="1"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintWidth_percent="0.88">
+
+        <!-- 抽屉头部 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="10dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvDrawerPos"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/insp_text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    tools:text="01-1-05" />
+
+                <TextView
+                    android:id="@+id/tvDrawerPosName"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/insp_text_tertiary"
+                    android:textSize="11sp"
+                    tools:text="0m加药间" />
+
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/btnCloseDrawer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="@string/insp_close"
+                android:focusable="true"
+                android:padding="8dp"
+                android:text="✕"
+                android:textColor="@color/insp_text_tertiary"
+                android:textSize="15sp" />
+
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/insp_border_light" />
+
+        <!-- 抽屉表单（可滚动） -->
+        <androidx.core.widget.NestedScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fillViewport="true">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingHorizontal="12dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="8dp">
+
+                <!-- ===== 振动 (必填, mm/s) ===== -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="92dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/insp_form_vibration"
+                            android:textColor="@color/insp_text_primary"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="2dp"
+                            android:text="@string/insp_required"
+                            android:textColor="@color/insp_red_800"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                    </LinearLayout>
+
+                    <EditText
+                        android:id="@+id/etVibration"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_input_outline"
+                        android:gravity="center_vertical"
+                        android:hint="@string/insp_input_hint"
+                        android:importantForAutofill="no"
+                        android:inputType="numberDecimal"
+                        android:maxLines="1"
+                        android:paddingHorizontal="8dp"
+                        android:textColor="@color/insp_text_primary"
+                        android:textColorHint="@color/insp_text_tertiary"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="@string/insp_unit_mm_s"
+                        android:textColor="@color/insp_text_tertiary"
+                        android:textSize="11sp" />
+
+                </LinearLayout>
+
+                <!-- ===== 温度 (必填, ℃) ===== -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="92dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/insp_form_temperature"
+                            android:textColor="@color/insp_text_primary"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="2dp"
+                            android:text="@string/insp_required"
+                            android:textColor="@color/insp_red_800"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                    </LinearLayout>
+
+                    <EditText
+                        android:id="@+id/etTemperature"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_input_outline"
+                        android:gravity="center_vertical"
+                        android:hint="@string/insp_input_hint"
+                        android:importantForAutofill="no"
+                        android:inputType="numberDecimal"
+                        android:maxLines="1"
+                        android:paddingHorizontal="8dp"
+                        android:textColor="@color/insp_text_primary"
+                        android:textColorHint="@color/insp_text_tertiary"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="@string/insp_unit_celsius"
+                        android:textColor="@color/insp_text_tertiary"
+                        android:textSize="11sp" />
+
+                </LinearLayout>
+
+                <!-- ===== 是否油位异常 (必填, 是/否) ===== -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="92dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/insp_form_oil_normal"
+                            android:textColor="@color/insp_text_primary"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="2dp"
+                            android:text="@string/insp_required"
+                            android:textColor="@color/insp_red_800"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                    </LinearLayout>
+
+                    <RadioGroup
+                        android:id="@+id/rgOilNormal"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="horizontal">
+
+                        <RadioButton
+                            android:id="@+id/rbOilNormalYes"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:buttonTint="@color/insp_teal_600"
+                            android:minWidth="0dp"
+                            android:minHeight="0dp"
+                            android:paddingEnd="8dp"
+                            android:text="@string/insp_yes"
+                            android:textColor="@color/insp_text_secondary"
+                            android:textSize="12sp" />
+
+                        <RadioButton
+                            android:id="@+id/rbOilNormalNo"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:buttonTint="@color/insp_teal_600"
+                            android:minWidth="0dp"
+                            android:minHeight="0dp"
+                            android:paddingEnd="8dp"
+                            android:text="@string/insp_no"
+                            android:textColor="@color/insp_text_secondary"
+                            android:textSize="12sp" />
+
+                    </RadioGroup>
+
+                </LinearLayout>
+
+                <!-- ===== 是否异响 (必填, 是/否) ===== -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="92dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/insp_form_abnormal_noise"
+                            android:textColor="@color/insp_text_primary"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="2dp"
+                            android:text="@string/insp_required"
+                            android:textColor="@color/insp_red_800"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                    </LinearLayout>
+
+                    <RadioGroup
+                        android:id="@+id/rgAbnormalNoise"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="horizontal">
+
+                        <RadioButton
+                            android:id="@+id/rbNoiseYes"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:buttonTint="@color/insp_teal_600"
+                            android:minWidth="0dp"
+                            android:minHeight="0dp"
+                            android:paddingEnd="8dp"
+                            android:text="@string/insp_yes"
+                            android:textColor="@color/insp_text_secondary"
+                            android:textSize="12sp" />
+
+                        <RadioButton
+                            android:id="@+id/rbNoiseNo"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:buttonTint="@color/insp_teal_600"
+                            android:minWidth="0dp"
+                            android:minHeight="0dp"
+                            android:paddingEnd="8dp"
+                            android:text="@string/insp_no"
+                            android:textColor="@color/insp_text_secondary"
+                            android:textSize="12sp" />
+
+                    </RadioGroup>
+
+                </LinearLayout>
+
+                <!-- ===== 是否漏点 (必填, 是/否) ===== -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="92dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/insp_form_missing_point"
+                            android:textColor="@color/insp_text_primary"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="2dp"
+                            android:text="@string/insp_required"
+                            android:textColor="@color/insp_red_800"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                    </LinearLayout>
+
+                    <RadioGroup
+                        android:id="@+id/rgMissingPoint"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="horizontal">
+
+                        <RadioButton
+                            android:id="@+id/rbLeakYes"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:buttonTint="@color/insp_teal_600"
+                            android:minWidth="0dp"
+                            android:minHeight="0dp"
+                            android:paddingEnd="8dp"
+                            android:text="@string/insp_yes"
+                            android:textColor="@color/insp_text_secondary"
+                            android:textSize="12sp" />
+
+                        <RadioButton
+                            android:id="@+id/rbLeakNo"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:buttonTint="@color/insp_teal_600"
+                            android:minWidth="0dp"
+                            android:minHeight="0dp"
+                            android:paddingEnd="8dp"
+                            android:text="@string/insp_no"
+                            android:textColor="@color/insp_text_secondary"
+                            android:textSize="12sp" />
+
+                    </RadioGroup>
+
+                </LinearLayout>
+
+                <!-- ===== 其他情况 (选填, 多行文本) ===== -->
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/insp_form_other"
+                        android:textColor="@color/insp_text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:text="@string/insp_optional"
+                        android:textColor="@color/insp_text_tertiary"
+                        android:textSize="10sp" />
+
+                </LinearLayout>
+
+                <EditText
+                    android:id="@+id/etOther"
+                    android:layout_width="match_parent"
+                    android:layout_height="96dp"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_input_outline"
+                    android:gravity="top|start"
+                    android:hint="@string/insp_hint_other"
+                    android:importantForAutofill="no"
+                    android:inputType="textMultiLine|textCapSentences"
+                    android:padding="8dp"
+                    android:scrollbars="vertical"
+                    android:textColor="@color/insp_text_primary"
+                    android:textColorHint="@color/insp_text_tertiary"
+                    android:textSize="13sp" />
+
+                <!-- 拖拽手柄：上下拖动可调整上方多行文本框的高度 -->
+                <LinearLayout
+                    android:id="@+id/vResizeHandle"
+                    android:layout_width="match_parent"
+                    android:layout_height="22dp"
+                    android:clickable="true"
+                    android:contentDescription="@string/insp_drag_hint"
+                    android:gravity="center"
+                    android:orientation="vertical">
+
+                    <View
+                        android:layout_width="40dp"
+                        android:layout_height="4dp"
+                        android:background="@drawable/bg_drag_handle" />
+
+                </LinearLayout>
+
+
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/insp_border_light" />
+
+        <!-- 抽屉底部提交按钮（与主界面提交按钮同款布局） -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSaveForm"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginTop="10dp"
+            android:layout_marginBottom="10dp"
+            android:paddingVertical="12dp"
+            android:text="@string/insp_form_confirm"
+            android:textSize="14sp"
+            app:backgroundTint="@color/insp_teal_600"
+            app:cornerRadius="8dp" />
+
+    </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

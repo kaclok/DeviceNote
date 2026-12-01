@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    位号列表项：单行展示 序号 + 位号 + 位号名称，右侧显示填写状态。
+    点击整行 → 从右侧弹出抽屉录入该位号的巡检数据。
+-->
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginHorizontal="12dp"
+    android:layout_marginVertical="4dp"
+    android:clickable="true"
+    android:focusable="true"
+    android:foreground="?attr/selectableItemBackground"
+    app:cardBackgroundColor="@color/insp_surface"
+    app:cardCornerRadius="10dp"
+    app:strokeColor="@color/insp_border_tertiary"
+    app:strokeWidth="1dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="9dp">
+
+        <!-- 序号：前端按分页连续生成，第 2 页接着第 1 页往下排 -->
+        <TextView
+            android:id="@+id/tvIndex"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:gravity="center"
+            android:minWidth="20dp"
+            android:textColor="@color/insp_text_tertiary"
+            android:textSize="12sp"
+            tools:text="12" />
+
+        <!-- 位号 -->
+        <TextView
+            android:id="@+id/tvPos"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:maxWidth="120dp"
+            android:textColor="@color/insp_text_primary"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            tools:text="01-1-05" />
+
+        <!-- 位号名称：占满剩余空间，过长省略 -->
+        <TextView
+            android:id="@+id/tvPosName"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/insp_text_tertiary"
+            android:textSize="12sp"
+            tools:text="0m加药间" />
+
+        <!-- 填写状态 -->
+        <TextView
+            android:id="@+id/tvState"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_status_idle"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="3dp"
+            android:text="@string/insp_unfilled"
+            android:textColor="@color/insp_text_tertiary"
+            android:textSize="10sp" />
+
+    </LinearLayout>
+
+</com.google.android.material.card.MaterialCardView>

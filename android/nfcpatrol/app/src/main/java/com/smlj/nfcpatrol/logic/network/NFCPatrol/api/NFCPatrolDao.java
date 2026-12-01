@@ -39,15 +39,15 @@ public class NFCPatrolDao {
         return api.addRecord2(rfid, person, deptId, json);
     }
 
+    public Call<Void> addRecord3(String rfid, String person, String deptId, String json) {
+        return api.addRecord3(rfid, person, deptId, json);
+    }
+
     public Call<PageSerializable<TNFCPatrolPoint>> queryPoints(String rfid) {
         return api.queryPoints(rfid);
     }
 
-    public Call<ArrayList<TNFCPatrolPosition>> queryPositions(String rfid) {
-        return api.queryPositions(rfid);
-    }
-
-    public Call<Void> addRecord3(ArrayList<String> rfids, String person, String deptId, String queryBegin, String queryEnd) {
-        return api.addRecord3(rfids, person, deptId, queryBegin, queryEnd);
+    public Call<PageSerializable<TNFCPatrolPosition>> queryPositions(String rfid, int pageNum, int pageSize) {
+        return api.queryPositions(rfid, pageNum, pageSize);
     }
 }

@@ -2,13 +2,11 @@ package com.smlj.singledevice_note.logic.controller;
 
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.util.StrUtil;
-import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageSerializable;
 import com.smlj.singledevice_note.core.o.dto.KV;
 import com.smlj.singledevice_note.core.o.to.Result;
-import com.smlj.singledevice_note.core.utils.DateTimeUtil;
 import com.smlj.singledevice_note.logic.o.vo.table.dao.*;
 import com.smlj.singledevice_note.logic.o.vo.table.entity.*;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -17,7 +15,6 @@ import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
@@ -320,9 +317,10 @@ public class CNFCPatrol {
     // 查询某个巡检点位的pointnum查询所有位号
     @Transactional
     @PostMapping(value = "/queryPositions")
-    public Result<?> queryPositions(@RequestParam(name = "rfid") String rfid) {
+    public Result<?> queryPositions(@RequestParam(name = "rfid") String rfid, @RequestParam(name = "pageNum", required = false, defaultValue = "0") Integer pageNum, @RequestParam(name = "pageSize", required = false, defaultValue = "0") Integer pageSize) {
+        PageHelper.startPage(pageNum, pageSize, true, true, true);
         var ls = positionDao.query(rfid);
-        return Result.success(ls);
+        return Result.success(new PageSerializable<>(ls));
     }
 
     @Transactional
@@ -356,8 +354,8 @@ public class CNFCPatrol {
                     var deptid = record.getDeptid();
                     var deptName = deptDao.query(deptid) == null ? "/" : deptDao.query(deptid).getName();
                     record.setDeptname(deptName);
-
-                    hasExp = !(record.isZdnormal() && record.isWdnormal() && record.isYwnormal() && record.isQtnormal());
+                    // hasexp 是 Boolean，mapper 没查到值时可能为 null，避免自动拆箱 NPE
+                    hasExp = Boolean.TRUE.equals(record.getHasexp());
                 }
                 one.setRecord(record);
                 one.setHasExp(hasExp);
@@ -386,58 +384,58 @@ public class CNFCPatrol {
         return Result.sf(r > 0);
     }
 
-    @Data
-    private static class CardTp {
-        private boolean checked = false;
-        private Map<String, String> positions = null;
-
-        public CardTp() {
-        }
-
-        public CardTp(boolean checked, Map<String, String> positions) {
-            this.checked = checked;
-            this.positions = positions;
-        }
-    }
-
     @Transactional
     @PostMapping(value = "/addRecord2")
     public Result<?> addRecord2(@RequestParam(name = "rfid") String rfid, @RequestParam(name = "person") String person, @RequestParam(name = "deptid") String deptid, @RequestParam(name = "json") String json) {
+        // 旧路径，保留兼容；实际逻辑与 addRecord3 完全一致
+        return saveDetailRecord(rfid, person, deptid, json);
+    }
+
+    /**
+     * 保存一条带位号明细的巡检记录，写入 nfcpatrol.t_nfcpatrol_records_1。
+     * <p>
+     * 移动端提交的 json 是 PositionForm 数组，例如：
+     * [{"positionId":"1","pos":"01-1-05","vibration":1.2,...},{"positionId":"2",...}]
+     * 这里按 positionId 建索引后落库，detail 列存 {"1":{...},"2":{...}}，
+     * 方便 queryExp 直接按键取值，也避免同一 positionId 重复提交时产生重复项。
+     */
+    private Result<?> saveDetailRecord(String rfid, String person, String deptid, String json) {
         if (pointDao.exist(rfid) <= 0) {
             return Result.fail("添加失败，该巡检点id不存在");
+        }
+        if (StrUtil.isEmpty(json)) {
+            return Result.fail("提交失败，未提交任何位号数据");
+        }
+
+        Map<String, PositionForm> detail = new LinkedHashMap<>();
+        boolean hasexp = false;
+        try {
+            for (var one : JSONUtil.parseArray(json)) {
+                var form = JSONUtil.toBean(one.toString(), PositionForm.class);
+                if (form == null || StrUtil.isEmpty(form.getPositionId())) {
+                    continue;
+                }
+                detail.put(form.getPositionId(), form);
+                if (form.isOilAbNormal() || form.isAbnormalNoise() || form.isMissingPoint()) {
+                    hasexp = true;
+                }
+            }
+        } catch (Exception e) {
+            log.error("解析巡检位号明细失败 json={}", json, e);
+            return Result.fail("提交失败，位号数据格式不正确");
+        }
+
+        if (detail.isEmpty()) {
+            return Result.fail("提交失败，未提交任何位号数据");
         }
 
         TNFCPatrolRecords record = new TNFCPatrolRecords();
         record.setRfid(rfid);
         record.setPerson(person);
-        record.setDotime(new Date());
         record.setDeptid(deptid);
-
-        JSONObject jsonObj = JSONUtil.parseObj(json);
-        Map<String, CardTp> map = new HashMap<>();
-        jsonObj.forEach((key, value) -> {
-            map.put(key, JSONUtil.toBean(value.toString(), CardTp.class));
-        });
-
-        var field = map.get("zd");
-        boolean checked = field.checked;
-        record.setZdnormal(!checked);
-        record.setZddetail(field.getPositions());
-
-        field = map.get("wd");
-        checked = field.checked;
-        record.setWdnormal(!checked);
-        record.setWddetail(field.getPositions());
-
-        field = map.get("yw");
-        checked = field.checked;
-        record.setYwnormal(!checked);
-        record.setYwdetail(field.getPositions());
-
-        field = map.get("qt");
-        checked = field.checked;
-        record.setQtnormal(!checked);
-        record.setQtdetial(field.getPositions());
+        record.setDotime(new Date());
+        record.setHasexp(hasexp);
+        record.setDetail(detail);
 
         int r = recordsDao.insert(record);
         return Result.sf(r > 0);
@@ -455,69 +453,37 @@ public class CNFCPatrol {
         return null;
     }
 
-    // 将某选中的巡检点全部打卡
+    // 提交某个巡检点的位号录入结果（带 detail，写 t_nfcpatrol_records_1）
     @Transactional
     @PostMapping(value = "/addRecord3")
-    public Result<?> addRecord3(@RequestParam(name = "rfids") ArrayList<String> rfids, @RequestParam(name = "person") String person, @RequestParam(name = "deptid") String deptid, @RequestParam(name = "queryBegin") @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss") Date queryBegin, @RequestParam(name = "queryEnd") @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss") Date queryEnd) {
-        for (var id : rfids) {
-            if (pointDao.exist(id) <= 0) {
-                break;
-            }
-            TNFCPatrolRecords record = new TNFCPatrolRecords();
-            record.setRfid(id);
-            record.setPerson(person);
-            record.setDotime(DateTimeUtil.randomDateBetween(queryBegin, queryEnd, false, false));
-            record.setDeptid(deptid);
-
-            recordsDao.insert(record);
-        }
-        return Result.success();
+    public Result<?> addRecord3(@RequestParam(name = "rfid") String rfid, @RequestParam(name = "person") String person, @RequestParam(name = "deptid") String deptid, @RequestParam(name = "json") String json) {
+        return saveDetailRecord(rfid, person, deptid, json);
     }
 
     @Data
     public static class VExp {
         private TNFCPatrolRecords records;
-        private ArrayList<KV<String, String>> zddetail = new ArrayList<>();
-        private ArrayList<KV<String, String>> wddetail = new ArrayList<>();
-        private ArrayList<KV<String, String>> ywdetail = new ArrayList<>();
-        private ArrayList<KV<String, String>> qtdetial = new ArrayList<>();
+        private ArrayList<KV<String, PositionForm>> detail = new ArrayList<>();
     }
 
     @Transactional
     @PostMapping(value = "/queryExp")
     public Result<?> queryExp(@RequestParam(name = "recordid") int recordid) {
         var r = recordsDao.query(recordid);
-        VExp exp = new VExp();
-        exp.setRecords(r);
-        if (!r.isZdnormal() && !r.getZddetail().isEmpty()) {
-            for (Map.Entry<String, String> entry : r.getZddetail().entrySet()) {
-                String key = entry.getKey();
-                String value = entry.getValue();
-                exp.getZddetail().add(new KV<>(key, value));
-            }
-        }
-        if (!r.isWdnormal() && !r.getWddetail().isEmpty()) {
-            for (Map.Entry<String, String> entry : r.getWddetail().entrySet()) {
-                String key = entry.getKey();
-                String value = entry.getValue();
-                exp.getWddetail().add(new KV<>(key, value));
-            }
-        }
-        if (!r.isYwnormal() && !r.getYwdetail().isEmpty()) {
-            for (Map.Entry<String, String> entry : r.getYwdetail().entrySet()) {
-                String key = entry.getKey();
-                String value = entry.getValue();
-                exp.getYwdetail().add(new KV<>(key, value));
-            }
-        }
-        if (!r.isQtnormal() && !r.getQtdetial().isEmpty()) {
-            for (Map.Entry<String, String> entry : r.getQtdetial().entrySet()) {
-                String key = entry.getKey();
-                String value = entry.getValue();
-                exp.getQtdetial().add(new KV<>(key, value));
-            }
+        if (r == null) {
+            return Result.fail("未找到该巡检记录：" + recordid);
         }
 
+        VExp exp = new VExp();
+        exp.setRecords(r);
+
+        ArrayList<KV<String, PositionForm>> list = new ArrayList<>();
+        var detail = r.getDetail() != null ? r.getDetail() : Collections.emptyMap();
+        for (var entry : detail.entrySet()) {
+            var one = new KV(entry.getKey(), entry.getValue());
+            list.add(one);
+        }
+        exp.setDetail(list);
         return Result.success(exp);
     }
 

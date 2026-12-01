@@ -18,4 +18,54 @@
     <string name="insp_submit">提交</string>
     <string name="insp_input_hint">输入...</string>
 
+    <!-- ==================== 位号列表 ==================== -->
+    <string name="insp_position_empty">暂无位号</string>
+    <string name="insp_pos_name_placeholder">—</string>
+    <string name="insp_filled">已填写</string>
+    <string name="insp_unfilled">未填写</string>
+
+    <!-- ==================== 抽屉表单 ==================== -->
+    <string name="insp_form_confirm">确定</string>
+    <string name="insp_close">关闭</string>
+    <string name="insp_required">*</string>
+    <string name="insp_optional">选填</string>
+
+    <!-- 位号列表分页 -->
+    <string name="insp_page_prev">上一页</string>
+    <string name="insp_page_next">下一页</string>
+    <string name="insp_page_info">%1$d / %2$d</string>
+    <string name="insp_page_total">共 %1$d 条</string>
+
+    <string name="insp_form_vibration">振动</string>
+    <string name="insp_form_temperature">温度</string>
+    <string name="insp_form_oil_normal">是否油位异常</string>
+    <string name="insp_form_abnormal_noise">是否异响</string>
+    <string name="insp_form_missing_point">是否漏点</string>
+    <string name="insp_form_other">其他情况</string>
+
+    <string name="insp_unit_mm_s">mm/s</string>
+    <string name="insp_unit_celsius">℃</string>
+
+    <string name="insp_yes">是</string>
+    <string name="insp_no">否</string>
+
+    <string name="insp_hint_other">请输入其他情况说明</string>
+    <string name="insp_drag_hint">上下拖动可调整文本框高度</string>
+
+    <!-- ==================== 校验提示 ==================== -->
+    <string name="insp_err_vibration">请填写振动值</string>
+    <string name="insp_err_vibration_number">振动值必须是数字</string>
+    <string name="insp_err_temperature">请填写温度值</string>
+    <string name="insp_err_temperature_number">温度值必须是数字</string>
+    <string name="insp_err_oil_normal">请选择是否油位异常</string>
+    <string name="insp_err_abnormal_noise">请选择是否异响</string>
+    <string name="insp_err_missing_point">请选择是否漏点</string>
+    <string name="insp_err_incomplete">还有 %1$d 个位号未填写</string>
+
+    <!-- ==================== 操作反馈 ==================== -->
+    <string name="insp_saved">已保存：%1$s</string>
+    <string name="insp_submit_success">提交成功</string>
+    <string name="insp_submit_failed">提交失败：%1$s</string>
+    <string name="insp_load_failed">查询位号失败：%1$s</string>
+
 </resources>

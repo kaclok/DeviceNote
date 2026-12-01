@@ -3,82 +3,81 @@
 <!-- mapper namespace作用是：代码和xml进行关联 -->
 <!-- https://blog.csdn.net/xu962336414/article/details/105624371 -->
 <mapper namespace="com.smlj.singledevice_note.logic.o.vo.table.dao.TNFCPatrolRecordsDao">
+    <!--
+      巡检记录存储说明：
+      - nfcpatrol.t_nfcpatrol_records_1  新表，字段 { detail: jsonb, hasexp: boolean }。
+                                         所有新数据写这张表，查询和统计也只读这张表。
+      - nfcpatrol.t_nfcpatrol_records    旧表（约 10.8 万行历史数据），字段为 zdnormal/wdnormal/ywnormal/qtnormal，
+                                         仅作归档保留，不参与任何查询与统计。
+      两张表的 id 共用同一个序列 t_nfcpatrol_records_id_seq，id 全局唯一。
+    -->
+    <!-- 仅用于按主键查单条记录：新表优先，查不到再回落到旧表，保证老的记录详情链接点开仍能看到 -->
+    <sql id="recordUnionWithDetail">
+        select id, rfid, dotime, person, deptid, detail, hasexp
+        from nfcpatrol.t_nfcpatrol_records_1
+        union all
+        select id, rfid, dotime, person, deptid, null::jsonb as detail,
+               (not zdnormal or not wdnormal or not ywnormal or not qtnormal) as hasexp
+        from nfcpatrol.t_nfcpatrol_records
+    </sql>
+
     <resultMap id="BaseResultMap" type="com.smlj.singledevice_note.logic.o.vo.table.entity.TNFCPatrolRecords">
         <id property="id" column="id"/>
         <result property="rfid" column="rfid"/>
         <result property="dotime" column="dotime"/>
         <result property="person" column="person"/>
         <result property="deptid" column="deptid"/>
-        <result property="zdnormal" column="zdnormal"/>
-        <result property="wdnormal" column="wdnormal"/>
-        <result property="ywnormal" column="ywnormal"/>
-        <result property="qtnormal" column="qtnormal"/>
-        <result property="zddetail" column="zddetail"
+        <result property="detail" column="detail"
                 typeHandler="com.smlj.singledevice_note.core.o.converter.mybatis.typeHandler.postgre.JsonbTypeHandler"/>
-        <result property="wddetail" column="wddetail"
-                typeHandler="com.smlj.singledevice_note.core.o.converter.mybatis.typeHandler.postgre.JsonbTypeHandler"/>
-        <result property="ywdetail" column="ywdetail"
-                typeHandler="com.smlj.singledevice_note.core.o.converter.mybatis.typeHandler.postgre.JsonbTypeHandler"/>
-        <result property="qtdetial" column="qtdetial"
-                typeHandler="com.smlj.singledevice_note.core.o.converter.mybatis.typeHandler.postgre.JsonbTypeHandler"/>
+        <result property="hasexp" column="hasexp"/>
     </resultMap>
 
-   <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
-      insert into nfcpatrol.t_nfcpatrol_records (rfid
-         , dotime
-         , person
-         , deptid
-       , zdnormal
-       , wdnormal
-       , ywnormal
-       , qtnormal
-       , zddetail
-       , wddetail
-       , ywdetail
-       , qtdetial)
-      values (#{item.rfid},
-         #{item.dotime},
-         #{item.person},
-         #{item.deptid},
-       #{item.zdnormal},
-       #{item.wdnormal},
-       #{item.ywnormal},
-       #{item.qtnormal},
-       #{item.zddetail, typeHandler=com.smlj.singledevice_note.core.o.converter.mybatis.typeHandler.postgre.JsonbTypeHandler},
-       #{item.wddetail, typeHandler=com.smlj.singledevice_note.core.o.converter.mybatis.typeHandler.postgre.JsonbTypeHandler},
-       #{item.ywdetail, typeHandler=com.smlj.singledevice_note.core.o.converter.mybatis.typeHandler.postgre.JsonbTypeHandler},
-       #{item.qtdetial, typeHandler=com.smlj.singledevice_note.core.o.converter.mybatis.typeHandler.postgre.JsonbTypeHandler})
-   </insert>
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        insert into nfcpatrol.t_nfcpatrol_records_1 (rfid
+            , dotime
+            , person
+            , deptid
+            , detail
+            , hasexp)
+        values (#{item.rfid},
+                #{item.dotime},
+                #{item.person},
+                #{item.deptid},
+                #{item.detail, jdbcType=OTHER, typeHandler=com.smlj.singledevice_note.core.o.converter.mybatis.typeHandler.postgre.JsonbTypeHandler},
+                coalesce(#{item.hasexp, jdbcType=BOOLEAN}, false))
+    </insert>
 
-   <select id="queryAll" resultMap="BaseResultMap">
-      select * from nfcpatrol.t_nfcpatrol_records where 1 = 1
-      <if test="queryByPerson != null and queryByPerson != ''">
-         and person LIKE CONCAT('%', #{queryByPerson}, '%')
-      </if>
-      <if test="rfid != null and rfid != ''">
-         and rfid = #{rfid}
-      </if>
-      <if test="queryBegin != null and queryBegin != ''">
-         and #{queryBegin}::timestamp &lt;= (dotime::timestamp)
-      </if>
-      <if test="queryEnd != null and queryEnd != ''">
-         and (dotime::timestamp) &lt;= #{queryEnd}::timestamp
-      </if>
-      order by dotime desc
-   </select>
+    <select id="queryAll" resultMap="BaseResultMap">
+        select id, rfid, dotime, person, deptid, detail, hasexp
+        from nfcpatrol.t_nfcpatrol_records_1
+        where 1 = 1
+        <if test="queryByPerson != null and queryByPerson != ''">
+            and person LIKE CONCAT('%', #{queryByPerson}, '%')
+        </if>
+        <if test="rfid != null and rfid != ''">
+            and rfid = #{rfid}
+        </if>
+        <if test="queryBegin != null and queryBegin != ''">
+            and #{queryBegin}::timestamp &lt;= (dotime::timestamp)
+        </if>
+        <if test="queryEnd != null and queryEnd != ''">
+            and (dotime::timestamp) &lt;= #{queryEnd}::timestamp
+        </if>
+        order by dotime desc
+    </select>
 
-   <select id="queryPointRecordCntOfLine" resultType="java.lang.Integer">
-      SELECT COUNT(DISTINCT rfid) as cnt FROM nfcpatrol.t_nfcpatrol_records
-      WHERE
-         (rfid IN (SELECT UNNEST(pointids) FROM nfcpatrol.t_nfcpatrol_line_1 WHERE id = ${lineid}))
+    <select id="queryPointRecordCntOfLine" resultType="java.lang.Integer">
+        SELECT COUNT(DISTINCT r.rfid) as cnt FROM nfcpatrol.t_nfcpatrol_records_1 r
+        WHERE
+        (r.rfid IN (SELECT UNNEST(pointids) FROM nfcpatrol.t_nfcpatrol_line_1 WHERE id = #{lineid}))
 
-      <if test="queryBegin != null and queryBegin != ''">
-         and #{queryBegin}::timestamp &lt;= (dotime::timestamp)
-      </if>
-      <if test="queryEnd != null and queryEnd != ''">
-         and (dotime::timestamp) &lt;= #{queryEnd}::timestamp
-      </if>
-   </select>
+        <if test="queryBegin != null and queryBegin != ''">
+            and #{queryBegin}::timestamp &lt;= (r.dotime::timestamp)
+        </if>
+        <if test="queryEnd != null and queryEnd != ''">
+            and (r.dotime::timestamp) &lt;= #{queryEnd}::timestamp
+        </if>
+    </select>
 
     <select id="querySeriesCount" resultType="java.lang.Integer">
         WITH time_range AS (
@@ -136,7 +135,7 @@
             r.deptid,
             r.dotime
             FROM cycle_points cp
-            INNER JOIN nfcpatrol.t_nfcpatrol_records r
+            INNER JOIN nfcpatrol.t_nfcpatrol_records_1 r
             ON r.rfid = cp.point_id
             AND r.dotime BETWEEN cp.cycle_start_time AND cp.cycle_end_time
             ORDER BY cp.line_id, cp.cycle_index, r.rfid, r.dotime DESC
@@ -273,7 +272,7 @@
         r.deptid,
         r.dotime
         FROM cycle_points cp
-        INNER JOIN nfcpatrol.t_nfcpatrol_records r
+        INNER JOIN nfcpatrol.t_nfcpatrol_records_1 r
         ON r.rfid = cp.point_id
         AND r.dotime BETWEEN cp.cycle_start_time AND cp.cycle_end_time
         ORDER BY cp.line_id, cp.cycle_index, r.rfid, r.dotime DESC
@@ -281,10 +280,10 @@
         abnormal_points AS (
         SELECT DISTINCT cp.line_id, cp.cycle_index
         FROM cycle_points cp
-        INNER JOIN nfcpatrol.t_nfcpatrol_records r
+        INNER JOIN nfcpatrol.t_nfcpatrol_records_1 r
         ON r.rfid = cp.point_id
         AND r.dotime BETWEEN cp.cycle_start_time AND cp.cycle_end_time
-        WHERE NOT r.zdnormal OR NOT r.wdnormal OR NOT r.ywnormal OR NOT r.qtnormal
+        WHERE r.hasexp
         ),
         cycle_patrol_stats AS (
         SELECT
@@ -376,6 +375,11 @@
     </select>
 
     <select id="query" resultMap="BaseResultMap">
-        select * from nfcpatrol.t_nfcpatrol_records where id = ${id};
+        select id, rfid, dotime, person, deptid, detail, hasexp
+        from (
+        <include refid="recordUnionWithDetail"/>
+        ) u
+        where u.id = #{id}
+        limit 1
     </select>
 </mapper>

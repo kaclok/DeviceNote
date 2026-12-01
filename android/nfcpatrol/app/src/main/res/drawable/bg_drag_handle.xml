@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 多行文本框拖拽手柄中间的提示条 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/insp_border_light" />
+    <corners android:radius="2dp" />
+</shape>

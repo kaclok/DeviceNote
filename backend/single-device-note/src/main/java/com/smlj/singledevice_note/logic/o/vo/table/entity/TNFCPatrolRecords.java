@@ -19,13 +19,8 @@ public class TNFCPatrolRecords implements Serializable {
     private String person; // 巡检人员
     private String deptid;
     private String deptname;
-    private boolean zdnormal;
-    private boolean wdnormal;
-    private boolean ywnormal;
-    private boolean qtnormal;
-    private Map<String, String> zddetail;
-    private Map<String, String> wddetail;
-    private Map<String, String> ywdetail;
-    private Map<String, String> qtdetial;
+
+    private Map<String, PositionForm> detail;
+    private Boolean hasexp;
 }
 
