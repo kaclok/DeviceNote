@@ -4,23 +4,23 @@
 
     <el-form inline size="small" class="filter">
       <el-form-item label="部门">
-        <el-select v-model="filters.hostId" placeholder="全部" clearable @change="load" style="width:150px">
+        <el-select v-model="filters.hostId" placeholder="全部" clearable @change="search" style="width:150px">
           <el-option v-for="h in hosts" :key="h.id" :label="h.name" :value="h.id" />
         </el-select>
       </el-form-item>
       <el-form-item label="状态">
-        <el-select v-model="filters.status" placeholder="全部" clearable @change="load" style="width:130px">
+        <el-select v-model="filters.status" placeholder="全部" clearable @change="search" style="width:130px">
           <el-option v-for="s in statusOptions" :key="s" :label="s" :value="s" />
         </el-select>
       </el-form-item>
       <el-form-item label="日期">
-        <el-date-picker v-model="filters.date" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" @change="load" style="width:150px" />
+        <el-date-picker v-model="filters.date" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" @change="search" style="width:150px" />
       </el-form-item>
       <el-form-item label="关键字">
-        <el-input v-model="filters.keyword" placeholder="姓名/手机/证件/车牌/编号" clearable @keyup.enter="load" style="width:200px" />
+        <el-input v-model="filters.keyword" placeholder="姓名/手机/证件/车牌/编号" clearable @keyup.enter="search" style="width:200px" />
       </el-form-item>
       <el-form-item>
-        <el-button type="primary" @click="load">查询</el-button>
+        <el-button type="primary" @click="search">查询</el-button>
         <el-button @click="reset">重置</el-button>
         <el-button type="success" @click="onExport">导出 Excel(CSV)</el-button>
       </el-form-item>
@@ -58,6 +58,19 @@
         </template>
       </el-table-column>
     </el-table>
+
+    <div class="pager">
+      <el-pagination
+        background
+        layout="total, sizes, prev, pager, next, jumper"
+        :total="total"
+        :current-page="page"
+        :page-size="pageSize"
+        :page-sizes="[10, 20, 50, 100]"
+        @current-change="onPageChange"
+        @size-change="onSizeChange"
+      />
+    </div>
   </el-card>
 </template>
 
@@ -73,6 +86,11 @@ const staff = ref([])
 const loading = ref(false)
 const filters = reactive({ hostId: '', staffId: '', status: '', date: '', keyword: '' })
 
+// ===== 分页（服务端分页：只取当前页数据） =====
+const total = ref(0)
+const page = ref(1)
+const pageSize = ref(20)
+
 const hostName = (id) => (hosts.value.find((h) => h.id === id) || {}).name || '-'
 const staffName = (id) => (staff.value.find((s) => s.id === id) || {}).name || '-'
 
@@ -81,18 +99,56 @@ async function loadHostsStaff() {
   staff.value = await listStaffAdmin()
 }
 
+/** 组装查询条件（不含分页参数，导出也复用它） */
+function buildParams() {
+  const params = {}
+  if (filters.hostId) params.hostId = filters.hostId
+  if (filters.status) params.status = filters.status
+  if (filters.date) params.date = filters.date
+  if (filters.keyword) params.keyword = filters.keyword
+  return params
+}
+
 async function load() {
   loading.value = true
   try {
-    const params = {}
-    if (filters.hostId) params.hostId = filters.hostId
-    if (filters.status) params.status = filters.status
-    if (filters.date) params.date = filters.date
-    if (filters.keyword) params.keyword = filters.keyword
-    list.value = await listVisitors(params)
+    const params = {
+      ...buildParams(),
+      page: page.value,
+      pageSize: pageSize.value
+    }
+    const res = await listVisitors(params)
+    list.value = (res && res.list) || []
+    total.value = (res && res.total) || 0
+    // 兜底：删掉最后一页的最后一条后，当前页可能已越界，自动回退
+    if (!list.value.length && total.value > 0 && page.value > 1) {
+      const lastPage = Math.max(1, Math.ceil(total.value / pageSize.value))
+      if (lastPage < page.value) {
+        page.value = lastPage
+        loading.value = false
+        return load()
+      }
+    }
   } finally {
     loading.value = false
   }
+}
+
+/** 条件变化时回到第一页再查 */
+function search() {
+  page.value = 1
+  load()
+}
+
+function onPageChange(p) {
+  page.value = p
+  load()
+}
+
+function onSizeChange(s) {
+  pageSize.value = s
+  page.value = 1
+  load()
 }
 
 function reset() {
@@ -100,7 +156,7 @@ function reset() {
   filters.status = ''
   filters.date = ''
   filters.keyword = ''
-  load()
+  search()
 }
 
 async function changeStatus(row, val) {
@@ -120,12 +176,8 @@ async function del(row) {
 }
 
 async function onExport() {
-  const params = {}
-  if (filters.hostId) params.hostId = filters.hostId
-  if (filters.status) params.status = filters.status
-  if (filters.date) params.date = filters.date
-  if (filters.keyword) params.keyword = filters.keyword
-  const data = await exportVisitors(params)
+  // 导出取全部符合条件的数据，不受分页限制
+  const data = await exportVisitors(buildParams())
   if (!data || !data.length) {
     return ElMessage.warning('无数据可导出')
   }
@@ -152,5 +204,10 @@ onMounted(async () => {
 <style scoped>
 .filter {
   margin-bottom: 12px;
+}
+.pager {
+  margin-top: 12px;
+  display: flex;
+  justify-content: flex-end;
 }
 </style>

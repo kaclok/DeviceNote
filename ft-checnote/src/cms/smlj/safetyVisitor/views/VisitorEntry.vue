@@ -35,20 +35,43 @@
             <!-- 步骤2：观看视频（必须看完才放行） -->
             <div v-else-if="active === 1" class="step-body">
                 <div v-if="videoUrl" class="video-box">
-                    <video
-                        ref="videoRef"
-                        :src="videoUrl"
-                        controls
-                        playsinline
-                        webkit-playsinline
-                        x5-playsinline
-                        preload="metadata"
-                        class="video"
-                        @loadedmetadata="onVideoMeta"
-                        @timeupdate="onVideoTime"
-                        @ended="onVideoEnded"
-                        @error="onVideoError"
-                    />
+                    <div class="video-stage">
+                        <video
+                            ref="videoRef"
+                            :src="videoUrl"
+                            :controls="videoSeekable"
+                            playsinline
+                            webkit-playsinline
+                            x5-playsinline
+                            preload="metadata"
+                            class="video"
+                            @loadedmetadata="onVideoMeta"
+                            @timeupdate="onVideoTime"
+                            @ended="onVideoEnded"
+                            @error="onVideoError"
+                            @seeking="onVideoSeeking"
+                            @play="playing = true"
+                            @pause="playing = false"
+                            @click="togglePlay"
+                        />
+                        <!-- 未播放时给一个明显的播放入口，避免没有控制条时不知所措 -->
+                        <div v-if="!videoSeekable && !playing && !watchDone" class="play-mask" @click="togglePlay">
+                            <span>▶ 点击播放</span>
+                        </div>
+                    </div>
+                    <!-- 禁止拖拽时用自定义控制条：保留播放/暂停、静音、全屏，但不显示进度条 -->
+                    <div v-if="!videoSeekable" class="video-ctl">
+                        <button type="button" class="ctl-btn" @click="togglePlay">
+                            {{ playing ? '❚❚ 暂停' : '▶ 播放' }}
+                        </button>
+                        <span class="ctl-time">{{ watchedLabel }}</span>
+                        <span class="ctl-right">
+                            <button type="button" class="ctl-btn" @click="toggleMute">
+                                {{ muted ? '取消静音' : '静音' }}
+                            </button>
+                            <button type="button" class="ctl-btn" @click="toggleFullscreen">全屏</button>
+                        </span>
+                    </div>
                 </div>
                 <el-alert v-else title="管理员尚未配置安全告知视频，可直接点击下一步" type="warning" :closable="false"/>
                 <p class="tip">请认真观看《访客安全告知》，完整看完后方可进入登记。</p>
@@ -188,6 +211,9 @@ const videoDuration = ref(0)      // 视频总时长（秒）
 const watchedSeconds = ref(0)     // 已观看到的最大时间点（秒）
 const watchDone = ref(false)      // 是否已完整看完
 const videoError = ref(false)     // 视频加载/解码失败
+const videoSeekable = ref(false)  // 后端配置：是否允许拖拽进度条（false 则不显示进度条）
+const playing = ref(false)
+const muted = ref(false)
 
 const watchedLabel = computed(() => `${Math.floor(watchedSeconds.value)} 秒 / 共 ${Math.round(videoDuration.value)} 秒`)
 const percent = computed(() => {
@@ -218,6 +244,55 @@ function onVideoError() {
     videoError.value = true
 }
 
+// ===== 拖拽控制 =====
+// 允许拖拽时交给原生 controls（自带进度条）；禁止时用自定义控制条且拦截跳转。
+let seekGuard = false
+function onVideoSeeking(e) {
+    if (videoSeekable.value) return
+    const v = e.target
+    if (!v || seekGuard) return
+    // 只允许在已观看过的进度内回看，超过则拉回，防止快进跳过内容
+    if (v.currentTime > watchedSeconds.value + 1) {
+        seekGuard = true
+        try {
+            v.currentTime = watchedSeconds.value
+        } catch (err) { /* ignore */ }
+        setTimeout(() => { seekGuard = false }, 0)
+    }
+}
+
+function togglePlay() {
+    const v = videoRef.value
+    if (!v) return
+    if (v.paused || v.ended) {
+        const p = v.play()
+        if (p && p.catch) p.catch(() => { /* 自动播放被拦截时忽略 */ })
+    } else {
+        v.pause()
+    }
+}
+
+function toggleMute() {
+    const v = videoRef.value
+    if (!v) return
+    v.muted = !v.muted
+    muted.value = v.muted
+}
+
+function toggleFullscreen() {
+    const v = videoRef.value
+    if (!v) return
+    if (document.fullscreenElement) {
+        document.exitFullscreen && document.exitFullscreen()
+        return
+    }
+    if (v.requestFullscreen) {
+        v.requestFullscreen().catch(() => { /* ignore */ })
+    } else if (v.webkitEnterFullscreen) {
+        v.webkitEnterFullscreen() // iOS Safari
+    }
+}
+
 function resetVideo() {
     const v = videoRef.value
     if (v) {
@@ -227,6 +302,7 @@ function resetVideo() {
     watchedSeconds.value = 0
     watchDone.value = false
     videoError.value = false
+    playing.value = false
 }
 
 function goStep(n) {
@@ -239,6 +315,8 @@ onMounted(async () => {
         const s = await getPublicSettings()
         appName.value = (s && s.appName) || '访客安全准入系统'
         videoUrl.value = (s && s.videoUrl) || ''
+        // 后端未配置时按「不允许拖拽」处理，保证告知视频完整观看
+        videoSeekable.value = !!(s && s.videoSeekable)
     } catch (e) { /* 公开接口失败忽略 */
     }
     try {
@@ -377,10 +455,65 @@ function restart() {
     overflow: hidden;
 }
 
+.video-stage {
+    position: relative;
+    line-height: 0;
+}
+
 .video {
     display: block;
     width: 100%;
     max-height: 60vh;
+}
+
+/* 无进度条模式下的播放入口遮罩 */
+.play-mask {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.35);
+    color: #fff;
+    font-size: 16px;
+    cursor: pointer;
+    line-height: 1;
+}
+
+/* 无进度条模式下的自定义控制条（刻意不含进度条） */
+.video-ctl {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    background: #1f1f1f;
+    color: #e5e5e5;
+    font-size: 13px;
+}
+
+.ctl-btn {
+    background: transparent;
+    border: 1px solid #555;
+    border-radius: 4px;
+    color: #e5e5e5;
+    font-size: 13px;
+    padding: 3px 10px;
+    cursor: pointer;
+}
+
+.ctl-btn:hover {
+    border-color: #999;
+}
+
+.ctl-time {
+    flex: 1;
+    text-align: center;
+    color: #bbb;
+}
+
+.ctl-right {
+    display: flex;
+    gap: 8px;
 }
 
 .question {

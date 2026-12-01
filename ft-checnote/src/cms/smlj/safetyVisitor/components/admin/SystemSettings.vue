@@ -11,6 +11,13 @@
       <el-form-item label="安全告知视频">
         <el-input v-model="form.videoUrl" placeholder="视频文件 URL（mp4 等）" />
       </el-form-item>
+      <el-form-item label="允许拖拽进度">
+        <el-switch v-model="form.videoSeekable" active-text="允许" inactive-text="禁止" />
+        <div class="hint">
+          允许：视频显示进度条，访客可拖动；
+          禁止：视频不显示进度条，必须完整观看后才能进入下一步。
+        </div>
+      </el-form-item>
       <el-form-item label="考试及格线">
         <el-input-number v-model="form.passLine" :min="0" :max="100" />
         <span class="suffix">分</span>
@@ -35,7 +42,7 @@ import { ElMessage } from 'element-plus'
 import QRCode from 'qrcode'
 import { getSettings, saveSettings } from '../../api'
 
-const form = reactive({ appName: '', entryUrl: '', videoUrl: '', passLine: 80 })
+const form = reactive({ appName: '', entryUrl: '', videoUrl: '', videoSeekable: false, passLine: 80 })
 const saving = ref(false)
 const qrDataUrl = ref('')
 
@@ -45,6 +52,8 @@ async function load() {
     form.appName = s.appName || ''
     form.entryUrl = s.entryUrl || ''
     form.videoUrl = s.videoUrl || ''
+    // 后端存的是字符串 "true"/"false"，统一转成布尔给开关用
+    form.videoSeekable = String(s.videoSeekable) === 'true'
     form.passLine = Number(s.passLine) || 80
   } catch (e) {
     ElMessage.error('加载设置失败')
@@ -72,6 +81,7 @@ async function onSave() {
       appName: form.appName,
       entryUrl: form.entryUrl,
       videoUrl: form.videoUrl,
+      videoSeekable: form.videoSeekable ? 'true' : 'false',
       passLine: String(form.passLine)
     })
     ElMessage.success('保存成功')
@@ -92,6 +102,13 @@ onMounted(() => {
 .suffix {
   margin-left: 8px;
   color: #888;
+}
+.hint {
+  width: 100%;
+  margin-top: 4px;
+  color: #909399;
+  font-size: 12px;
+  line-height: 1.5;
 }
 .qr-area {
   text-align: center;
