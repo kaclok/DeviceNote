@@ -48,7 +48,7 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 
 要点：
 
-1. **`org_code` / `user_id` 是业务主键**，均为 `varchar`，没有自增 id。编码规则：`org_code` 按层级拼接（4→13 位），`user_id` 固定 6 位工号。
+1. **`org_code` / `user_id` 是业务主键**，均为 `varchar`，没有自增 id。编码规则：`org_code` 按层级拼接（4→28 位：根 4 位 + 每级 3 位，最多 9 层），`user_id` 固定 6 位工号。
 2. **`t_org_relation` 是派生数据**，可由 `t_org` 递归全量重建，视为缓存/索引，不是真相源。
 3. **`t_user_org.id` 是复合语义主键**，值为 `user_id || '|' || org_code`，由应用层生成（库中 3093/3093 全部符合此规则），不是自增。
 4. **一人多岗**：`uk_user_primary_org` 是**部分唯一索引**（`WHERE is_primary AND end_time IS NULL`），保证"同一人当前只能有一个主组织"，但允许多条非主组织任职同时有效。
@@ -273,7 +273,7 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 >
 > | 接口 | 语义 | 批次 `change_type` | 映射行 |
 > |------|------|-------------------|--------|
-> | `/x/org/create` | 新建；`org_code` 可不传（服务端按「上级编码 + 3 位序号」生成），传了也必须是同一形态且全表唯一（含已撤销的组织），序号 001~999；`sort_no` 缺省取编码里的序号，`org_full_name` 落库后按库函数 `org_full_name_from_company` 重算（公司节点 = 自己的名字，部门 = 公司/…/本部门）；`orgStatus` 接受 1 正常（默认）/ 2 停用 / 3 已撤销（终态，建好不在树中显示，用于补录历史组织）；`parentOrgCode` 可指向任一正常组织，上级已停用 / 已撤销 / 层级到顶（编码将超 13 位）时拒绝 | `CREATE` | 无 |
+> | `/x/org/create` | 新建；`org_code` 可不传（服务端按「上级编码 + 3 位序号」生成），传了也必须是同一形态且全表唯一（含已撤销的组织），序号 001~999；`sort_no` 缺省取编码里的序号，`org_full_name` 落库后按库函数 `org_full_name_from_company` 重算（公司节点 = 自己的名字，部门 = 公司/…/本部门）；`orgStatus` 接受 1 正常（默认）/ 2 停用 / 3 已撤销（终态，建好不在树中显示，用于补录历史组织）；`parentOrgCode` 可指向任一正常组织，上级已停用 / 已撤销 / 层级到顶（编码将超 28 位，即超过 9 层）时拒绝 | `CREATE` | 无 |
 > | `/x/org/createDefaults` | 新建弹窗的默认值：`{parentOrgCode, parentOrgName, parentOrgFullName, nextOrgCode, nextSortNo}`。与 `create` 共用 `nextSeqOf`（上级状态 / 层级上限 / 序号用尽都在这里判），保证弹窗里看到的就是落库值；弹窗换上级时重取一次，并发下以 create 那次为准 | 无 | 无 |
 > | `/x/org/update` | 更名 / 调整 `sort_no` / `org_type` / 备注；只传要改的字段。**服务端只写「确实变了」的字段**：提交值与库中一致（同名重复提交、页面拿旧值再提交）返回 400「提交值与当前一致，没有需要修改的内容」，不会产生空 `SET` 的 SQL，也不记批次；改名校验同级重名（`org_status <> 3` 范围内），并重算整棵子树 `org_full_name`。前端入口 = 概要行「更名」按钮（只提交 `orgName` 一个字段） | 改名 `RENAME`，否则 `UPDATE` | 无 |
 > | `/x/org/move` | 调整上级（前端「移动」按钮）：编码不变，只改 `parent_org_code`（`sortNo` 不传则保持原值），重算子树全名并重建闭包。拒绝：目标是自己（「不能把组织挂到自己下面」）、目标是自己的下级（闭包表判环）、目标已撤销、**目标已停用**（与「停用后不接收新下级」同一口径）、目标下同名、上级没变又没给 `sortNo`（「上级没有变化」） | `MOVE` | 无 |
@@ -493,7 +493,7 @@ ALTER TABLE public.t_user_org
 
 | 操作 | `t_org` | `t_user_org` | 闭包 |
 |------|---------|--------------|------|
-| 新建 | 插入一行；`org_code = 上级编码 + 3 位序号`（上限 13 位） | — | 重建 |
+| 新建 | 插入一行；`org_code = 上级编码 + 3 位序号`（上限 28 位 / 9 层，与后端 MAX_CODE_LEN、前端 OrgStore.CODE_MAX_LEN 同值） | — | 重建 |
 | 更名 | 改 `org_name`，并重算整棵子树 `org_full_name` | — | 不动 |
 | 属性变更 | 改 `sort_no` / `org_type` / `remark` | — | 不动 |
 | 调整上级 | 改 `parent_org_code`（+ `sort_no`），重算子树全名 | — | 重建 |

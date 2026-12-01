@@ -1,4 +1,5 @@
 import {computed, nextTick, reactive} from "vue"
+import gd from "../data/gd.json"
 import {SysX} from "./SysX.js"
 import {Singleton} from "@/framework/services/Singleton.js"
 import {notifyError} from "@/framework/services/net/NwCodeMap.js"
@@ -47,7 +48,7 @@ const currentOrg = computed(() => state.rows.find(o => o.orgCode === state.selec
 // 上级组织只读展示（面板里不允许改上级：调整上级要重算整棵子树全称，走独立流程更稳）
 const parentName = computed(() => {
     const p = currentOrg.value?.parentOrgCode
-    if (!p) return '无（根组织）'
+    if (!p) return gd.text.rootParent
     return state.rows.find(o => o.orgCode === p)?.orgName || p
 })
 
@@ -88,10 +89,10 @@ function selectOrg(code) {
 /* ---------------- 旧快照 / 树定位 ---------------- */
 
 /**
- * 组织编码规则：上级编码 + 3 位序号，最长 13 位。
- * 新建时「编码会多 3 位」要卡上限，移动不改编码所以不卡。
+ * 组织编码规则：上级编码 + 定长序号，上限来自 gd.limits.codeMaxLen（当前 28 位 = 根 4 + 3×8，最多 9 层）。
+ * 只是业务层级上限，库列 org_code 是 varchar(30)；与后端 OrgChangeService.MAX_CODE_LEN 同值，改一处必须改另一处。
  */
-const CODE_MAX_LEN = 13
+const CODE_MAX_LEN = gd.limits.codeMaxLen
 
 /**
  * 构造「可选上级」树（新建 / 移动共用一份，字段口径不散）。
@@ -147,4 +148,6 @@ export const OrgStore = {
     backPath,
     orgForForm,
     treeApi,
+    // 编码层级上限：新建页判断「还能不能加下级」时用同一份，别在视图里再写一个数字
+    CODE_MAX_LEN,
 }

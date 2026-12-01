@@ -6,7 +6,7 @@ import java.time.LocalDateTime;
 
 /**
  * 组织节点，对应 org 库 public.t_org。
- * 主键 org_code 是业务编码（层级拼接，4~13 位），不是自增 id。
+ * 主键 org_code 是业务编码（层级拼接，4~28 位，最多 9 层），不是自增 id。
  */
 @Data
 public class TOrg {

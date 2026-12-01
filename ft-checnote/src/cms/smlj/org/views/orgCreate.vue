@@ -2,6 +2,7 @@
 // auto-import 清单里没有 nextTick，必须显式导入
 import {nextTick} from "vue"
 import {OrgStore} from "../system/OrgStore.js"
+import {tpl} from "../system/Dict.js"
 import {SysX} from "../system/SysX.js"
 import gd from "../data/gd.json"
 import {Singleton} from "@/framework/services/Singleton.js"
@@ -23,10 +24,20 @@ const saving = ref(false)
 const loadingDefaults = ref(false)
 const formRef = ref()
 const form = ref({
-    orgName: '', parentOrgCode: '', orgCode: '', orgType: 2, sortNo: 1, orgStatus: 1, remark: '',
+    orgName: '', parentOrgCode: '', orgCode: '',
+    orgType: gd.defaults.orgType, sortNo: gd.defaults.sortNo, orgStatus: gd.defaults.orgStatus, remark: '',
 })
 // 上级信息 + 后端按规则预生成的编码/序号（换上级时重取一次，规则只留一份在后端）
-const defaults = ref({parentOrgName: '', parentOrgFullName: '', nextOrgCode: '', nextSortNo: 1})
+const defaults = ref({
+    parentOrgName: '', parentOrgFullName: '', nextOrgCode: '', nextSortNo: gd.defaults.sortNo,
+})
+
+// 编码规则全部来自 gd.json：序号位数 / 上限 / 全零序号（不允许）
+const seqLen = gd.limits.seqLen
+const seqMinText = String(1).padStart(seqLen, '0')
+const seqZero = String(0).padStart(seqLen, '0')
+const seqRe = new RegExp(`^\\d{${seqLen}}$`)
+const seqMsgVars = {min: seqMinText, max: gd.limits.seqMax, len: seqLen}
 
 const back = () => router.push(OrgStore.backPath())
 
@@ -35,7 +46,7 @@ const parentOptions = computed(() => OrgStore.parentOptions({checkDepth: true}))
 const rules = {
     orgName: [
         {required: true, message: '请输入组织名称', trigger: 'blur'},
-        {max: 60, message: '名称不超过 60 个字', trigger: 'blur'},
+        {max: gd.limits.orgNameMax, message: tpl(gd.msg.orgNameMax, {n: gd.limits.orgNameMax}), trigger: 'blur'},
     ],
     orgCode: [{required: true, validator: checkCode, trigger: 'blur'}],
 }
@@ -45,13 +56,13 @@ const rules = {
 const codeSeq = computed({
     get: () => (form.value.orgCode || '').slice((form.value.parentOrgCode || '').length),
     set: v => {
-        const digits = String(v ?? '').replace(/\D/g, '').slice(0, 3)
+        const digits = String(v ?? '').replace(/\D/g, '').slice(0, seqLen)
         const p = form.value.parentOrgCode || ''
         const oldSeq = Number(String(form.value.orgCode || '').slice(p.length)) || 0
         form.value.orgCode = p + digits
         // 排序号默认「等于同级序号」：还停在这个默认值上就跟着序号走，
         // 用户手动改过排序号（不等于旧序号）就别动它
-        if (Number(form.value.sortNo) === oldSeq && /^\d{1,3}$/.test(digits)) {
+        if (Number(form.value.sortNo) === oldSeq && digits.length > 0 && digits.length <= seqLen) {
             form.value.sortNo = Number(digits)
         }
     },
@@ -60,14 +71,14 @@ const codeSeq = computed({
 function checkCode(rule, value, callback) {
     const raw = String(value || '').trim()
     const p = form.value.parentOrgCode || ''
-    if (!raw || raw.length <= p.length) return callback(new Error('请输入 3 位序号'))
+    if (!raw || raw.length <= p.length) return callback(new Error(tpl(gd.msg.seqRequired, {len: seqLen})))
     const suffix = raw.slice(p.length)
-    if (!/^\d{3}$/.test(suffix) || suffix === '000') {
-        return callback(new Error('序号必须是 001~999 的三位数字'))
+    if (!seqRe.test(suffix) || suffix === seqZero) {
+        return callback(new Error(tpl(gd.msg.seqInvalid, seqMsgVars)))
     }
     // 只做即时提示：rows 不含已撤销组织，最终唯一性由后端判
     if (orgState.rows.some(o => o.orgCode === raw)) {
-        return callback(new Error('该编码已被占用，请换一个序号'))
+        return callback(new Error(gd.msg.codeTaken))
     }
     callback()
 }
@@ -82,17 +93,17 @@ const checking = ref(false)
 function checkOrgCode() {
     const p = form.value.parentOrgCode || ''
     if (!p) {
-        ElMessage.warning('请先选择上级组织再检测')
+        ElMessage.warning(gd.msg.pickParentFirst)
         return
     }
     const full = form.value.orgCode || ''
     const suffix = full.slice(p.length)
     if (!suffix) {
-        ElMessage.warning('请先输入 3 位序号再检测')
+        ElMessage.warning(tpl(gd.msg.seqFirst, {len: seqLen}))
         return
     }
-    if (!/^\d{3}$/.test(suffix) || suffix === '000') {
-        ElMessage.warning('序号必须是 001~999 的三位数字')
+    if (!seqRe.test(suffix) || suffix === seqZero) {
+        ElMessage.warning(tpl(gd.msg.seqInvalid, seqMsgVars))
         return
     }
     checking.value = true
@@ -104,11 +115,12 @@ function checkOrgCode() {
         }
         const d = data.data ?? {}
         if (!d.exists) {
-            ElMessage.success('该编码可用')
+            ElMessage.success(gd.msg.codeAvailable)
             return
         }
         const revoked = Number(d.orgStatus) === 3
-        ElMessage.warning(`编码 ${full}（${d.orgName || ''}${revoked ? '，已撤销' : ''}）已存在，请换一个序号`)
+        ElMessage.warning(tpl(revoked ? gd.msg.codeExistsRevoked : gd.msg.codeExists,
+            {code: full, name: d.orgName || ''}))
     })
 }
 
@@ -154,7 +166,43 @@ function onParentChange(code) {
     form.value.orgCode = ''
     formRef.value?.clearValidate?.(['orgCode'])
     loadDefaults(code, false)
+    // 手选上级也同步 URL：刷新 / 分享回来仍停在这个上级下
+    if (code !== route.query.org) router.replace({query: {...route.query, org: code}})
 }
+
+/**
+ * 左侧树换部门 = 换「上级组织」。
+ * 这页挂在谁下面由树说了算：否则会出现「树里选了 A、表单还停在 B」，而编码前缀与组织全称
+ * 都跟着 B 走，一提交就错位（还会因为编码不属于 B 的层级被后端拒）。
+ * 停用 / 层级到顶的节点不切：切过去表单就是一个必然失败的死表单，只提示一句、保留原上级。
+ */
+let treeLinked = false
+
+watch(currentOrg, o => {
+    if (!treeLinked || !o) return
+    const code = o.orgCode || ''
+    if (!code || code === form.value.parentOrgCode) return
+    if (o.orgStatus !== 1) {
+        ElMessage.warning(tpl(gd.msg.orgDisabled, {name: o.orgName}))
+        // 高亮退回表单里的上级：否则树指着停用组织、表单还挂在原来那个，两边对不上
+        selectOrg(form.value.parentOrgCode)
+        return
+    }
+    if (code.length + seqLen > OrgStore.CODE_MAX_LEN) {
+        ElMessage.warning(tpl(gd.msg.levelTop, {name: o.orgName, max: OrgStore.CODE_MAX_LEN}))
+        selectOrg(form.value.parentOrgCode)
+        return
+    }
+    form.value.parentOrgCode = code
+    // 先把名称与全称换成新上级的（等默认值回来再补编码 / 排序），否则全称会闪一下旧前缀
+    defaults.value = {...defaults.value, parentOrgName: o.orgName, parentOrgFullName: o.orgFullName || ''}
+    // 编码前缀必须跟着新上级走：手填过的也作废，交给 loadDefaults 重算
+    form.value.orgCode = ''
+    formRef.value?.clearValidate?.(['orgCode'])
+    loadDefaults(code, false)
+    // URL 跟着走：刷新 / 分享回来仍停在这个上级下（表单路由的 key 不看 ?org，组件不会被重建）
+    router.replace({query: {...route.query, org: code}})
+})
 
 function submit() {
     formRef.value?.validate(valid => {
@@ -186,6 +234,8 @@ function submit() {
                 return
             }
             ElMessage.success('新建成功')
+            // 页面马上要离开：关掉「树选中即上级」的联动，别让下面 selectOrg(newCode) 再触发一次重取默认值
+            treeLinked = false
             // 搜索词还开着时新节点会被 filter 隐藏，先清掉
             OrgStore.treeApi.clearFilter()
             // 先选中再拉树，loadOrgs 的 keepSelection 才会保住它
@@ -209,16 +259,19 @@ onMounted(() => {
     }
     // 类型默认「部门」：树里公司节点是固定的几个，新增的绝大多数是部门
     form.value = {
-        orgName: '', parentOrgCode: o.orgCode, orgCode: '', orgType: 2, sortNo: 1, orgStatus: 1, remark: '',
+        orgName: '', parentOrgCode: o.orgCode, orgCode: '',
+        orgType: gd.defaults.orgType, sortNo: gd.defaults.sortNo, orgStatus: gd.defaults.orgStatus, remark: '',
     }
     defaults.value = {
         parentOrgName: o.orgName,
         parentOrgFullName: o.orgFullName || '',
         nextOrgCode: '',
-        nextSortNo: 1,
+        nextSortNo: gd.defaults.sortNo,
     }
     loadDefaults(o.orgCode, true)
     nextTick(() => formRef.value?.clearValidate?.())
+    // 挂载完再开联动：上面的 orgForForm 可能刚改过选中项，别让它在初始化时再触发一次
+    treeLinked = true
 })
 </script>
 
@@ -227,14 +280,15 @@ onMounted(() => {
         <div class="form-head">
             <el-button class="back" link :icon="ArrowLeft" @click="back">返回</el-button>
             <span class="title">新建组织</span>
-            <span class="sub">挂在「{{ currentOrg?.orgName || '' }}」下</span>
+            <span class="sub">挂在「{{ defaults.parentOrgName || '' }}」下</span>
         </div>
 
         <div class="form-body">
             <el-form ref="formRef" v-loading="loadingDefaults" :model="form" :rules="rules"
                      label-width="96px">
                 <el-form-item label="组织名称" prop="orgName">
-                    <el-input v-model="form.orgName" maxlength="60" placeholder="同级下不能重名"/>
+                    <el-input v-model="form.orgName" :maxlength="gd.limits.orgNameMax"
+                              :placeholder="gd.text.orgNamePlaceholder"/>
                 </el-form-item>
                 <el-form-item label="上级组织">
                     <el-tree-select v-model="form.parentOrgCode" :data="parentOptions" check-strictly
@@ -245,18 +299,19 @@ onMounted(() => {
                     </div>
                 </el-form-item>
                 <el-form-item label="组织编码" prop="orgCode">
-                    <el-input v-model="codeSeq" maxlength="3" placeholder="001" style="width:240px">
+                    <el-input v-model="codeSeq" :maxlength="seqLen" :placeholder="gd.text.seqPlaceholder"
+                              style="width:240px">
                         <template #prepend>{{ form.parentOrgCode }}</template>
                     </el-input>
                     <!-- 检测是「这个字段的动作」：圆形放大镜按钮跟在输入框后面（与检测工号/组织同款） -->
                     <el-button class="check-btn" :icon="Search" circle title="检测该编码是否已被占用"
                                :loading="checking" @click="checkOrgCode"/>
                     <div class="form-tip">
-                        上级编码 + 3 位序号（001~999），序号可自行指定；编码创建后不可改
+                        上级编码 + {{ seqLen }} 位序号（{{ seqMinText }}~{{ gd.limits.seqMax }}），序号可自行指定；编码创建后不可改
                     </div>
                 </el-form-item>
                 <el-form-item label="显示排序">
-                    <el-input-number v-model="form.sortNo" :min="0" :max="9999"
+                    <el-input-number v-model="form.sortNo" :min="gd.limits.sortMin" :max="gd.limits.sortMax"
                                      controls-position="right" style="width:140px"/>
                     <span class="form-tip inline">默认等于同级序号，同级内越小越前</span>
                 </el-form-item>
@@ -266,8 +321,9 @@ onMounted(() => {
                     </el-radio-group>
                 </el-form-item>
                 <el-form-item label="备注">
-                    <el-input v-model="form.remark" type="textarea" :rows="2" maxlength="200"
-                              show-word-limit placeholder="选填"/>
+                    <el-input v-model="form.remark" type="textarea" :rows="2"
+                              :maxlength="gd.limits.orgRemarkMax" show-word-limit
+                              :placeholder="gd.text.optional"/>
                 </el-form-item>
                 <el-form-item label="组织全称">
                     <el-input :model-value="fullName" type="textarea" readonly

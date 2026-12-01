@@ -22,5 +22,72 @@
   "pager": {
     "pageSize": 14,
     "pageSizes": [14, 20, 50, 100]
+  },
+  "limits": {
+    "codeMaxLen": 28,
+    "seqLen": 3,
+    "seqMax": 999,
+    "orgNameMax": 60,
+    "userNameMax": 50,
+    "userIdLen": 6,
+    "birthdayLen": 8,
+    "orgRemarkMax": 200,
+    "postRemarkMax": 200,
+    "userRemarkMax": 500,
+    "sortMin": 0,
+    "sortMax": 9999
+  },
+  "defaults": {
+    "orgType": 2,
+    "orgStatus": 1,
+    "sortNo": 1,
+    "userStatus": 1,
+    "employmentType": 1,
+    "postPageSize": 10,
+    "postPageSizes": [10, 20, 50]
+  },
+  "ui": {
+    "tooltipDelay": 250,
+    "tooltipDelayFast": 200
+  },
+  "format": {
+    "dateTime": "YYYY-MM-DD HH:mm",
+    "isoDateTime": "YYYY-MM-DDTHH:mm:ss"
+  },
+  "text": {
+    "empty": "—",
+    "rootParent": "无（根组织）",
+    "seqPlaceholder": "001",
+    "orgNamePlaceholder": "同级下不能重名",
+    "optional": "选填",
+    "keepOriginal": "保持原值",
+    "pickOrgPlaceholder": "选择要挂到哪个组织",
+    "postRemarkPlaceholder": "选填，记在这条任职上",
+    "userRemarkPlaceholder": "账号备注，选填",
+    "userIdPlaceholder": "{len} 位工号，如 {sample}",
+    "userIdSample": "001234",
+    "birthdayPlaceholder": "yyyyMMdd"
+  },
+  "msg": {
+    "orgNameMax": "名称不超过 {n} 个字",
+    "userNameMax": "姓名不超过 {n} 个字",
+    "seqRequired": "请输入 {len} 位序号",
+    "seqInvalid": "序号必须是 {min}~{max} 的 {len} 位数字",
+    "seqFirst": "请先输入 {len} 位序号再检测",
+    "pickParentFirst": "请先选择上级组织再检测",
+    "codeTaken": "该编码已被占用，请换一个序号",
+    "codeAvailable": "该编码可用",
+    "codeExists": "编码 {code}（{name}）已存在，请换一个序号",
+    "codeExistsRevoked": "编码 {code}（{name}，已撤销）已存在，请换一个序号",
+    "levelTop": "「{name}」层级已到顶（编码最长 {max} 位），不能再建下级",
+    "orgDisabled": "「{name}」已停用，不能在其下新建组织",
+    "userIdFirst": "请先输入工号再检测",
+    "userIdInvalid": "请输入 {len} 位数字工号再检测",
+    "userIdAvailable": "该工号可用",
+    "birthdayInvalid": "出生日期是 {len} 位数字（yyyyMMdd）",
+    "pickOrgFirst": "请先选择所属组织再检测",
+    "orgAvailable": "该组织可用",
+    "postExists": "该组织下已有此人的在任任职，不能重复添加",
+    "postEnded": "该组织下已有此人的历史任职（{date} 离任），不能重复添加"
   }
 }

@@ -2,6 +2,8 @@
 import {nextTick, provide} from "vue"
 import {OrgStore} from "../system/OrgStore.js"
 import {SysX} from "../system/SysX.js"
+import gd from "../data/gd.json"
+import {tpl} from "../system/Dict.js"
 import {Singleton} from "@/framework/services/Singleton.js"
 import {ElMessage, ElMessageBox} from "element-plus"
 import {notifyError} from "@/framework/services/net/NwCodeMap.js"
@@ -57,7 +59,7 @@ const form = reactive({
     userId: '',
     userName: '',
     mobile: '',
-    userStatus: 1,
+    userStatus: gd.defaults.userStatus,
     remark: '',
 })
 
@@ -65,7 +67,7 @@ const form = reactive({
 // 两边字段一样，所以用同一个对象、同一个表单组件，只有组织和提交动作不同。
 const postForm = reactive({
     orgCode: '',
-    employmentType: 1,
+    employmentType: gd.defaults.employmentType,
     startTime: nowIso(),
     // 新增人员：这条任职默认就是主职；给已有的人补一条默认按兼岗处理（复位逻辑同此，见 resetPostForm）
     isPrimary: isAdd.value,
@@ -73,18 +75,21 @@ const postForm = reactive({
 })
 
 // 校验规则也放壳里：各子视图只管自己那一段表单，规则只有这一份
+// 出生日期：定长数字串（yyyyMMdd），空串放过
+const birthdayRe = new RegExp('^\\d{' + gd.limits.birthdayLen + '}$')
+
 const rules = {
     userId: [
         {required: true, message: '请输入工号', trigger: 'blur'},
     ],
     userName: [
         {required: true, message: '请输入姓名', trigger: 'blur'},
-        {max: 50, message: '姓名不超过 50 个字', trigger: 'blur'},
+        {max: gd.limits.userNameMax, message: tpl(gd.msg.userNameMax, {n: gd.limits.userNameMax}), trigger: 'blur'},
     ],
     // 选填，但填了就必须是 8 位数字；空串要放过，所以用自定义校验而不是 pattern
     mobile: [{
-        validator: (rule, v, cb) => (!v || /^\d{8}$/.test(String(v).trim()))
-            ? cb() : cb(new Error('出生日期是 8 位数字（yyyyMMdd）')),
+        validator: (rule, v, cb) => (!v || birthdayRe.test(String(v).trim()))
+            ? cb() : cb(new Error(tpl(gd.msg.birthdayInvalid, {len: gd.limits.birthdayLen}))),
         trigger: 'blur',
     }],
 }
@@ -304,7 +309,7 @@ async function submit() {
 function resetPostForm() {
     Object.assign(postForm, {
         orgCode: '',
-        employmentType: 1,
+        employmentType: gd.defaults.employmentType,
         startTime: nowIso(),
         isPrimary: false,
         remark: '',

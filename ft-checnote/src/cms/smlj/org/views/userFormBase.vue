@@ -1,5 +1,5 @@
 <script setup lang="js">
-import {fmtTime} from "../system/Dict.js"
+import {fmtTime, tpl} from "../system/Dict.js"
 import {SysX} from "../system/SysX.js"
 import {Singleton} from "@/framework/services/Singleton.js"
 import {notifyError} from "@/framework/services/net/NwCodeMap.js"
@@ -36,6 +36,10 @@ const postRef = ref()
  * 没填工号先拦；查到已有账号用壳层 warnUserExists 拦下；没被占用回一句「可用」。
  * 位数不对（填了但不是 6 位数字）仍用字段下的红字行，红字跟字段走比 toast 更好核对。
  */
+const userIdRe = new RegExp('^\\d{' + gd.limits.userIdLen + '}$')
+const userIdPlaceholder = tpl(gd.text.userIdPlaceholder,
+    {len: gd.limits.userIdLen, sample: gd.text.userIdSample})
+
 const checking = ref(false)
 const checkInvalid = ref(false)
 // 这次检测是针对哪个工号：工号一改，红字立刻作废
@@ -44,10 +48,10 @@ const checkedId = ref('')
 function checkUserId() {
     const id = (form.userId || '').trim()
     if (!id) {
-        ElMessage.warning('请先输入工号再检测')
+        ElMessage.warning(gd.msg.userIdFirst)
         return
     }
-    if (!/^\d{6}$/.test(id)) {
+    if (!userIdRe.test(id)) {
         checkInvalid.value = true
         checkedId.value = id
         return
@@ -63,7 +67,7 @@ function checkUserId() {
         const d = data.data ?? {}
         checkedId.value = id
         if (d.exists) warnUserExists(d)
-        else ElMessage.success('该工号可用')
+        else ElMessage.success(gd.msg.userIdAvailable)
     })
 }
 
@@ -98,20 +102,21 @@ onMounted(() => {
         <el-form-item label="工号" prop="userId">
             <!-- 检测是「这个字段的动作」：圆形放大镜按钮跟在输入框后面（与检测编码 / 检测组织同款）；
                  编辑模式工号是只读主键，没有检测这一说，按钮不出现 -->
-            <el-input v-model="form.userId" class="id-input" :disabled="!isAdd" maxlength="6"
-                      placeholder="6 位工号，如 001234"/>
+            <el-input v-model="form.userId" class="id-input" :disabled="!isAdd"
+                      :maxlength="gd.limits.userIdLen" :placeholder="userIdPlaceholder"/>
             <el-button v-if="isAdd" class="check-btn" :icon="Search" circle title="检测该工号是否已有账号"
                        :loading="checking" @click="checkUserId"/>
             <!-- 检测结果：位数不对才需要留在页面上（已存在走壳层 toast，可用也走 toast，不重复提示） -->
             <div v-if="isAdd && checkInvalid" class="check-result invalid">
-                请输入 6 位数字工号再检测
+                {{ tpl(gd.msg.userIdInvalid, {len: gd.limits.userIdLen}) }}
             </div>
         </el-form-item>
         <el-form-item label="姓名" prop="userName">
-            <el-input v-model="form.userName" maxlength="50" style="width:210px"/>
+            <el-input v-model="form.userName" :maxlength="gd.limits.userNameMax" style="width:210px"/>
         </el-form-item>
         <el-form-item label="出生日期" prop="mobile">
-            <el-input v-model="form.mobile" maxlength="8" placeholder="yyyyMMdd" style="width:210px"/>
+            <el-input v-model="form.mobile" :maxlength="gd.limits.birthdayLen"
+                      :placeholder="gd.text.birthdayPlaceholder" style="width:210px"/>
         </el-form-item>
         <el-form-item label="账号状态">
             <el-radio-group v-model="form.userStatus">
@@ -122,8 +127,9 @@ onMounted(() => {
             </div>
         </el-form-item>
         <el-form-item label="备注">
-            <el-input v-model="form.remark" type="textarea" :rows="2" maxlength="500"
-                      show-word-limit placeholder="账号备注，选填"/>
+            <el-input v-model="form.remark" type="textarea" :rows="2"
+                      :maxlength="gd.limits.userRemarkMax" show-word-limit
+                      :placeholder="gd.text.userRemarkPlaceholder"/>
         </el-form-item>
     </el-form>
 
@@ -141,7 +147,7 @@ onMounted(() => {
             </el-form-item>
             <el-form-item label="开始时间" prop="startTime">
                 <el-date-picker v-model="postForm.startTime" type="datetime" :clearable="false"
-                                format="YYYY-MM-DD HH:mm" value-format="YYYY-MM-DDTHH:mm:ss"
+                                :format="gd.format.dateTime" :value-format="gd.format.isoDateTime"
                                 style="width:210px"/>
             </el-form-item>
             <el-form-item label="主职">
@@ -149,8 +155,9 @@ onMounted(() => {
                 <span class="form-tip inline">该人若已在别的组织有主职，勾选后原主职会自动转为兼职</span>
             </el-form-item>
             <el-form-item label="任职备注">
-                <el-input v-model="postForm.remark" type="textarea" :rows="2" maxlength="200"
-                          show-word-limit placeholder="选填，记在这条任职上"/>
+                <el-input v-model="postForm.remark" type="textarea" :rows="2"
+                          :maxlength="gd.limits.postRemarkMax" show-word-limit
+                          :placeholder="gd.text.postRemarkPlaceholder"/>
             </el-form-item>
         </el-form>
     </template>

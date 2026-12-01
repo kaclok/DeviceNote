@@ -1,6 +1,8 @@
 <script setup lang="js">
 import {nextTick} from "vue"
 import {OrgStore} from "../system/OrgStore.js"
+import gd from "../data/gd.json"
+import {tpl} from "../system/Dict.js"
 import {SysX} from "../system/SysX.js"
 import {Singleton} from "@/framework/services/Singleton.js"
 import {ElMessage} from "element-plus"
@@ -23,7 +25,7 @@ const form = ref({orgCode: '', orgName: ''})
 const rules = {
     orgName: [
         {required: true, message: '请输入组织名称', trigger: 'blur'},
-        {max: 60, message: '名称不超过 60 个字', trigger: 'blur'},
+        {max: gd.limits.orgNameMax, message: tpl(gd.msg.orgNameMax, {n: gd.limits.orgNameMax}), trigger: 'blur'},
     ],
 }
 
@@ -109,8 +111,8 @@ onMounted(() => {
                     <div class="form-tip">编码按层级生成，创建后不可改</div>
                 </el-form-item>
                 <el-form-item label="组织名称" prop="orgName">
-                    <el-input v-model="form.orgName" maxlength="60" placeholder="同级下不能重名"
-                              @keyup.enter="submit"/>
+                    <el-input v-model="form.orgName" :maxlength="gd.limits.orgNameMax"
+                              :placeholder="gd.text.orgNamePlaceholder" @keyup.enter="submit"/>
                     <div class="form-tip">
                         {{ scopeText }}；更名会同步刷新整棵子树的组织全称
                     </div>

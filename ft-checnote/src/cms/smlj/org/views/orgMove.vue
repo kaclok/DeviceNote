@@ -1,6 +1,7 @@
 <script setup lang="js">
 import {nextTick} from "vue"
 import {OrgStore} from "../system/OrgStore.js"
+import gd from "../data/gd.json"
 import {SysX} from "../system/SysX.js"
 import {Singleton} from "@/framework/services/Singleton.js"
 import {ElMessage} from "element-plus"
@@ -128,7 +129,8 @@ onMounted(() => {
                     </div>
                 </el-form-item>
                 <el-form-item label="显示排序">
-                    <el-input-number v-model="form.sortNo" :min="0" :max="9999" placeholder="保持原值"
+                    <el-input-number v-model="form.sortNo" :min="gd.limits.sortMin" :max="gd.limits.sortMax"
+                                     :placeholder="gd.text.keepOriginal"
                                      controls-position="right" style="width:140px"/>
                     <span class="form-tip inline">留空则保持原排序号；上级没变时必须填这里才能提交</span>
                 </el-form-item>

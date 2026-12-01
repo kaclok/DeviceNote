@@ -23,7 +23,7 @@ const {currentOrg, parentName, loadOrgs} = OrgStore
 
 const editFormRef = ref()
 const saving = ref(false)
-const editForm = ref({sortNo: 0, orgType: 2, remark: ''})
+const editForm = ref({sortNo: gd.limits.sortMin, orgType: gd.defaults.orgType, remark: ''})
 const editRules = {
     orgType: [{required: true, message: '请选择组织类型', trigger: 'change'}],
 }
@@ -35,7 +35,7 @@ const editRules = {
 function resetEdit() {
     const o = currentOrg.value
     if (!o) {
-        editForm.value = {sortNo: 0, orgType: 2, remark: ''}
+        editForm.value = {sortNo: gd.limits.sortMin, orgType: gd.defaults.orgType, remark: ''}
         return
     }
     editForm.value = {
@@ -107,7 +107,7 @@ function saveEdit() {
                 <div class="form-tip">调整上级请用组织名旁的「操作」菜单 → 移动（需一并重算整棵子树的全称）</div>
             </el-form-item>
             <el-form-item label="显示排序">
-                <el-input-number v-model="editForm.sortNo" :min="0" :max="9999"
+                <el-input-number v-model="editForm.sortNo" :min="gd.limits.sortMin" :max="gd.limits.sortMax"
                                  controls-position="right" style="width:140px"/>
                 <span class="form-tip inline">同级内越小越前</span>
             </el-form-item>
@@ -117,8 +117,9 @@ function saveEdit() {
                 </el-radio-group>
             </el-form-item>
             <el-form-item label="备注">
-                <el-input v-model="editForm.remark" type="textarea" :rows="2" maxlength="200"
-                          show-word-limit placeholder="选填"/>
+                <el-input v-model="editForm.remark" type="textarea" :rows="2"
+                          :maxlength="gd.limits.orgRemarkMax" show-word-limit
+                          :placeholder="gd.text.optional"/>
             </el-form-item>
             <el-form-item label="组织全称">
                 <el-input :model-value="currentOrg.orgFullName" type="textarea" disabled

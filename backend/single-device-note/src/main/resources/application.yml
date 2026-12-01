@@ -52,6 +52,10 @@ pagehelper: # https://blog.csdn.net/Reggie97/article/details/142388065
   # pageSizeZero: true
 
 spring:
+  profiles: # 测试、开发、部署环境切换
+    # 切换Profiles的配置之后不生效：https://blog.csdn.net/qq_43377237/article/details/103869813
+    # clean之后重新构建
+    active: @activated@
   application:
     name: mm[@activated@]:${server.port}
 
@@ -62,11 +66,6 @@ spring:
   output:
     ansi:
       enabled: ALWAYS
-
-  profiles: # 测试、开发、部署环境切换
-    # 切换Profiles的配置之后不生效：https://blog.csdn.net/qq_43377237/article/details/103869813
-    # clean之后重新构建
-    active: @activated@
 
   jackson: # restful格式转换json的时候，null不转换, 让所有null字段在序列化时直接忽略，不返回给前端，能有效精简数据体积
     default-property-inclusion: NON_EMPTY       # NON_EMPTY 会过滤空集合，而 NON_NULL 只过滤 null，空集合会被正常序列化为 [] / {}

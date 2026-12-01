@@ -1,5 +1,6 @@
 <script setup lang="js">
 import {OrgStore} from "../system/OrgStore.js"
+import gd from "../data/gd.json"
 import {SysX} from "../system/SysX.js"
 import {orgStatusMeta, orgTypeMeta} from "../system/Dict.js"
 import {Singleton} from "@/framework/services/Singleton.js"
@@ -177,7 +178,8 @@ function onOrgAction(cmd) {
                                 </el-tag>
                                 <!-- 作用于当前组织的操作都收在这一个入口里：紧跟在组织名后面，
                                      图标圆钮与工具栏里的查询 / 新增同一套（plain 描边，不是实心块） -->
-                                <el-tooltip placement="top" content="组织操作" :show-after="250">
+                                <el-tooltip placement="top" content="组织操作"
+                                            :show-after="gd.ui.tooltipDelay">
                                     <el-dropdown trigger="click" placement="bottom-start"
                                                 popper-class="org-more-menu" @command="onOrgAction">
                                         <el-button class="op-btn" type="primary" plain circle size="small"

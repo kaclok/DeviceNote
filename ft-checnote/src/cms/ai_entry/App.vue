@@ -302,6 +302,12 @@ const appGridItems = ref([
         url: "http://117.36.227.42:4177/pages/smlj/plantmap/index.html?group=" + group,
         image: logo_book,
         enabled: true,
+    },
+    {
+        name: "组织架构",
+        url: "http://117.36.227.42:4177/pages/smlj/org/index.html?group=" + group,
+        image: logo_book,
+        enabled: true,
     }
 ])
 

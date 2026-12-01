@@ -27,7 +27,7 @@ const {posts, loadingPosts} = inject('userFormCtx')
  * 所以分页只切显示窗口：换页不动数据，页脚「保存」照旧能收齐所有页的改动。
  */
 const page = ref(1)
-const pageSize = ref(10)
+const pageSize = ref(gd.defaults.postPageSize)
 
 const pagedPosts = computed(() =>
     posts.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
@@ -82,7 +82,8 @@ function primaryTip(row) {
             <el-table-column type="index" label="#" width="46" align="center"/>
             <el-table-column label="所属组织" min-width="180">
                 <template #default="{row}">
-                    <el-tooltip placement="top" :content="row.orgFullName || row.orgName" :show-after="250">
+                    <el-tooltip placement="top" :content="row.orgFullName || row.orgName"
+                                :show-after="gd.ui.tooltipDelay">
                         <span class="org-cell">
                             <span class="org-line">
                                 <span class="org-name">{{ row.orgName }}</span>
@@ -96,7 +97,8 @@ function primaryTip(row) {
             </el-table-column>
             <el-table-column label="主职" width="72" align="center">
                 <template #default="{row}">
-                    <el-tooltip placement="top" :content="primaryTip(row)" :show-after="250">
+                    <el-tooltip placement="top" :content="primaryTip(row)"
+                                :show-after="gd.ui.tooltipDelay">
                         <el-switch v-model="row.isPrimary" size="small" :disabled="primaryLocked(row)"/>
                     </el-tooltip>
                 </template>
@@ -115,7 +117,7 @@ function primaryTip(row) {
             <el-table-column label="结束时间" width="170">
                 <template #default="{row}">
                     <el-date-picker v-model="row.endTime" type="datetime" size="small"
-                                    format="YYYY-MM-DD HH:mm" value-format="YYYY-MM-DDTHH:mm:ss"
+                                    :format="gd.format.dateTime" :value-format="gd.format.isoDateTime"
                                     :disabled="row.isPrimary"
                                     :placeholder="row.isPrimary ? '主职不可结束' : '留空 = 在任'"
                                     style="width:146px"/>
@@ -123,7 +125,8 @@ function primaryTip(row) {
             </el-table-column>
             <el-table-column label="任职备注" min-width="150">
                 <template #default="{row}">
-                    <el-input v-model="row.remark" size="small" maxlength="200" placeholder="选填"/>
+                    <el-input v-model="row.remark" size="small"
+                              :maxlength="gd.limits.postRemarkMax" :placeholder="gd.text.optional"/>
                 </template>
             </el-table-column>
             <template #empty>
@@ -133,7 +136,7 @@ function primaryTip(row) {
 
         <!-- 有任职才画分页条：总条数按全量算（含历史），改的是别的页也照常保存 -->
         <el-pagination v-if="posts.length" v-model:current-page="page" v-model:page-size="pageSize"
-                       :total="posts.length" :page-sizes="[10, 20, 50]" small
+                       :total="posts.length" :page-sizes="gd.defaults.postPageSizes" small
                        layout="total, sizes, prev, pager, next"
                        class="list-pager"/>
     </div>

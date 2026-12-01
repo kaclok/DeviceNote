@@ -71,8 +71,12 @@ public class OrgChangeService {
      * 取值与 CCbsUser 新建 / 重置口令用的默认口令一致，别在两处各编一个。
      */
     private static final String INIT_PWD = "123456";
-    /** org_code 为层级拼接，每级 3 位，最长 13 位（4 + 3 * 3） */
-    private static final int MAX_CODE_LEN = 13;
+    /**
+     * org_code 为层级拼接，每级 3 位：4 位根 + 3 × 8 = 28 位，即最多 9 层。
+     * 取值只受列宽 varchar(30) 约束（28 留 2 位余量）；这是业务层级上限，不是库约束，
+     * 改这里要同步前端 OrgStore.CODE_MAX_LEN（下拉置灰与新建页提示都用它）。
+     */
+    private static final int MAX_CODE_LEN = 28;
     private static final int SEQ_LEN = 3;
     private static final DateTimeFormatter BATCH_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
 

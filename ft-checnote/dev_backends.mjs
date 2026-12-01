@@ -55,8 +55,7 @@ export const dev_backends = {
         api: "/api",
         url: 'http://localhost:7090'
     }, org: {
-        // 组织架构模块：后端 CUserOrg 在 /x/**（未挂 token 拦截器），前端用独立前缀避免与其它入口抢 /api
-        api: "/api-org",
+        api: "/api",
         url: 'http://localhost:7090'
     }, safetyVisitor: {
         api: "/api_safety_visitor",

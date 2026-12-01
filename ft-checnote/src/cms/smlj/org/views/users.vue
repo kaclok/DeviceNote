@@ -306,11 +306,11 @@ onUnmounted(() => {
     <div ref="paneRef" class="tab-pane">
         <div class="toolbar">
             <el-input v-model="kw" class="kw" placeholder="姓名 / 工号" clearable :prefix-icon="Search"/>
-            <el-tooltip placement="top" content="查询" :show-after="200">
+            <el-tooltip placement="top" content="查询" :show-after="gd.ui.tooltipDelayFast">
                 <!-- 包一层：直接挂 loadUsers，click 的 MouseEvent 会被当成 keepScroll 传进去（真值 ⇒ 不回顶部） -->
                 <el-button type="primary" plain :icon="Search" circle aria-label="查询" @click="onFilterChange"/>
             </el-tooltip>
-            <el-tooltip placement="top" :content="addTip" :show-after="200">
+            <el-tooltip placement="top" :content="addTip" :show-after="gd.ui.tooltipDelayFast">
                 <span class="add-wrap">
                     <!-- 与左边的查询按钮同一风格（plain 描边圆钮），工具栏里不出现实心块 -->
                     <el-button type="primary" plain :icon="Plus" circle :disabled="!canAdd" @click="openAdd"/>
@@ -335,14 +335,15 @@ onUnmounted(() => {
                     <el-table-column prop="orgName" label="所属组织" min-width="132">
                         <template #default="{row}">
                             <el-tooltip placement="top" :content="row.orgFullName || row.orgName"
-                                        :show-after="250">
+                                        :show-after="gd.ui.tooltipDelay">
                                 <span class="org-cell">{{ row.orgName }}</span>
                             </el-tooltip>
                         </template>
                     </el-table-column>
                     <el-table-column label="主职" width="86" align="center">
                         <template #default="{row}">
-                            <el-tooltip placement="top" :content="primaryTip(row)" :show-after="250">
+                            <el-tooltip placement="top" :content="primaryTip(row)"
+                                        :show-after="gd.ui.tooltipDelay">
                                 <el-switch v-model="row.isPrimary" size="small" :disabled="!!row.endTime"/>
                             </el-tooltip>
                         </template>
@@ -359,14 +360,14 @@ onUnmounted(() => {
                         <template #default="{row}">
                             <el-date-picker v-model="row.startTime" type="datetime" size="small"
                                             :clearable="false"
-                                            format="YYYY-MM-DD HH:mm" value-format="YYYY-MM-DDTHH:mm:ss"
+                                            :format="gd.format.dateTime" :value-format="gd.format.isoDateTime"
                                             style="width:136px"/>
                         </template>
                     </el-table-column>
                     <el-table-column label="结束时间" width="152">
                         <template #default="{row}">
                             <el-date-picker v-model="row.endTime" type="datetime" size="small"
-                                            format="YYYY-MM-DD HH:mm" value-format="YYYY-MM-DDTHH:mm:ss"
+                                            :format="gd.format.dateTime" :value-format="gd.format.isoDateTime"
                                             :disabled="row.isPrimary"
                                             :placeholder="row.isPrimary ? '主职不可结束' : '留空 = 在任'"
                                             style="width:136px"/>

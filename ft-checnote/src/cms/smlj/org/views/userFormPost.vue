@@ -1,5 +1,6 @@
 <script setup lang="js">
 import gd from "../data/gd.json"
+import {tpl} from "../system/Dict.js"
 import {OrgStore} from "../system/OrgStore.js"
 import {SysX} from "../system/SysX.js"
 import {Singleton} from "@/framework/services/Singleton.js"
@@ -43,7 +44,7 @@ const checking = ref(false)
 function checkOrg() {
     const code = (postForm.orgCode || '').trim()
     if (!code) {
-        ElMessage.warning('请先选择所属组织再检测')
+        ElMessage.warning(gd.msg.pickOrgFirst)
         return
     }
     checking.value = true
@@ -55,14 +56,14 @@ function checkOrg() {
         }
         const d = data.data ?? {}
         if (!d.exists) {
-            ElMessage.success('该组织可用')
+            ElMessage.success(gd.msg.orgAvailable)
             return
         }
         // 区分「还在任」与「哪天离任的历史任职」：都是重复，文案说清
         const end = d.endTime
         ElMessage.warning(end
-            ? `该组织下已有此人的历史任职（${String(end).slice(0, 10)} 离任），不能重复添加`
-            : '该组织下已有此人的在任任职，不能重复添加')
+            ? tpl(gd.msg.postEnded, {date: String(end).slice(0, 10)})
+            : gd.msg.postExists)
     })
 }
 
@@ -135,7 +136,7 @@ function addPost() {
             <el-form-item label="所属组织" prop="orgCode">
                 <el-tree-select v-model="postForm.orgCode" :data="orgOptions" check-strictly
                                 filterable :render-after-expand="false" :expand-on-click-node="false"
-                                style="width:320px" placeholder="选择要挂到哪个组织"
+                                style="width:320px" :placeholder="gd.text.pickOrgPlaceholder"
                                 @change="clearOrgValidate"/>
                 <!-- 检测是「这个字段的活动」，跟在控件后面：圆形放大镜按钮（与检测工号/编码同款），
                      结果全走 ElMessage -->
@@ -150,7 +151,7 @@ function addPost() {
             </el-form-item>
             <el-form-item label="开始时间" prop="startTime">
                 <el-date-picker v-model="postForm.startTime" type="datetime" :clearable="false"
-                                format="YYYY-MM-DD HH:mm" value-format="YYYY-MM-DDTHH:mm:ss"
+                                :format="gd.format.dateTime" :value-format="gd.format.isoDateTime"
                                 style="width:210px"/>
             </el-form-item>
             <el-form-item label="主职">
@@ -158,8 +159,9 @@ function addPost() {
                 <span class="form-tip inline">默认勾成兼职；改成主职会把他在别处的在任主职转为兼职</span>
             </el-form-item>
             <el-form-item label="任职备注">
-                <el-input v-model="postForm.remark" type="textarea" :rows="2" maxlength="200"
-                          show-word-limit placeholder="选填，记在这条任职上"/>
+                <el-input v-model="postForm.remark" type="textarea" :rows="2"
+                          :maxlength="gd.limits.postRemarkMax" show-word-limit
+                          :placeholder="gd.text.postRemarkPlaceholder"/>
             </el-form-item>
         </el-form>
 
