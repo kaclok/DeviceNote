@@ -5,21 +5,9 @@
 <mapper namespace="com.smlj.singledevice_note.logic.o.vo.table.dao.TNFCPatrolRecordsDao">
     <!--
       巡检记录存储说明：
-      - nfcpatrol.t_nfcpatrol_records_1  新表，字段 { detail: jsonb, hasexp: boolean }。
-                                         所有新数据写这张表，查询和统计也只读这张表。
-      - nfcpatrol.t_nfcpatrol_records    旧表（约 10.8 万行历史数据），字段为 zdnormal/wdnormal/ywnormal/qtnormal，
-                                         仅作归档保留，不参与任何查询与统计。
-      两张表的 id 共用同一个序列 t_nfcpatrol_records_id_seq，id 全局唯一。
+      nfcpatrol.t_nfcpatrol_records_1  唯一在用的记录表，
+      字段 { detail: jsonb, hasexp: boolean }，写入、查询、统计全部只操作这张表。
     -->
-    <!-- 仅用于按主键查单条记录：新表优先，查不到再回落到旧表，保证老的记录详情链接点开仍能看到 -->
-    <sql id="recordUnionWithDetail">
-        select id, rfid, dotime, person, deptid, detail, hasexp
-        from nfcpatrol.t_nfcpatrol_records_1
-        union all
-        select id, rfid, dotime, person, deptid, null::jsonb as detail,
-               (not zdnormal or not wdnormal or not ywnormal or not qtnormal) as hasexp
-        from nfcpatrol.t_nfcpatrol_records
-    </sql>
 
     <resultMap id="BaseResultMap" type="com.smlj.singledevice_note.logic.o.vo.table.entity.TNFCPatrolRecords">
         <id property="id" column="id"/>
@@ -376,10 +364,8 @@
 
     <select id="query" resultMap="BaseResultMap">
         select id, rfid, dotime, person, deptid, detail, hasexp
-        from (
-        <include refid="recordUnionWithDetail"/>
-        ) u
-        where u.id = #{id}
+        from nfcpatrol.t_nfcpatrol_records_1
+        where id = #{id}
         limit 1
     </select>
 </mapper>
