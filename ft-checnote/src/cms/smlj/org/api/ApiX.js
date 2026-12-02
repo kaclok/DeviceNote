@@ -67,8 +67,14 @@ export class ApiX {
         return axiosR.post("x/org/create", paras, {signal})
     }
 
+    // 属性更新：只改 orgType / sortNo / remark（不动名称、不动上级）
     static updateOrg(paras, signal) {
         return axiosR.post("x/org/update", paras, {signal})
+    }
+
+    // 更名：{orgCode, orgName} —— 只改名称并重算整棵子树全称；属性走 updateOrg，换上级走 moveOrg
+    static renameOrg(paras, signal) {
+        return axiosR.post("x/org/rename", paras, {signal})
     }
 
     static moveOrg(paras, signal) {

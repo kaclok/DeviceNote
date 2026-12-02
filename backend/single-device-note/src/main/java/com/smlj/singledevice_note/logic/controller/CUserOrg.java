@@ -7,6 +7,7 @@ import com.smlj.singledevice_note.org.o.TUserOrg;
 import com.smlj.singledevice_note.org.o.req.OrgCreateReq;
 import com.smlj.singledevice_note.org.o.req.OrgMergeReq;
 import com.smlj.singledevice_note.org.o.req.OrgMoveReq;
+import com.smlj.singledevice_note.org.o.req.OrgRenameReq;
 import com.smlj.singledevice_note.org.o.req.OrgRevokeReq;
 import com.smlj.singledevice_note.org.o.req.OrgSortReq;
 import com.smlj.singledevice_note.org.o.req.OrgSplitReq;
@@ -165,8 +166,9 @@ public class CUserOrg {
     }
 
     /**
-     * 组织属性更新：更名 / 调整 sort_no / 调整 org_type / 改备注。
-     * 只传要改的字段；改名会重算整棵子树的 org_full_name，批次类型记 RENAME，否则记 UPDATE。
+     * 组织属性更新：只改 org_type / sort_no / remark（不动名称、不动上级）。
+     * 更名走 /x/org/rename，换上级走 /x/org/move —— 一个动作一个入口。
+     * 只传要改的字段；一个字段都没变返回 400。
      */
     @PostMapping("/org/update")
     public Result<Map<String, Object>> update(@RequestBody OrgUpdateReq req) {
@@ -174,6 +176,19 @@ public class CUserOrg {
             return Result.success(orgChangeService.update(req));
         } catch (Exception e) {
             return fail("更新组织失败", e);
+        }
+    }
+
+    /**
+     * 组织更名：只改 org_name，重算整棵子树的 org_full_name，批次类型记 RENAME。
+     * 属性（类型/排序/备注）走 /x/org/update，换上级走 /x/org/move。
+     */
+    @PostMapping("/org/rename")
+    public Result<Map<String, Object>> rename(@RequestBody OrgRenameReq req) {
+        try {
+            return Result.success(orgChangeService.rename(req));
+        } catch (Exception e) {
+            return fail("组织更名失败", e);
         }
     }
 

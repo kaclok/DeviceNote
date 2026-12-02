@@ -132,10 +132,21 @@ class SysX {
         })
     }
 
-    /** 组织属性更新（更名 / 类型 / 排序 / 备注）。调整上级是独立流程，走 moveOrg。 */
+    /** 组织属性更新（类型 / 排序 / 备注）。更名走 renameOrg，调整上级走 moveOrg。 */
     async updateOrg(paras, signal, onBefore, onAfter) {
         onBefore?.()
         ApiX.updateOrg(paras, signal).then(succ => {
+            onAfter?.(true, succ.data)
+        }).catch(fail => {
+            if (isCanceled(fail)) return
+            onAfter?.(false, fail)
+        })
+    }
+
+    /** 组织更名：只改名称，后端重算整棵子树全称并记 RENAME 批次 */
+    async renameOrg(paras, signal, onBefore, onAfter) {
+        onBefore?.()
+        ApiX.renameOrg(paras, signal).then(succ => {
             onAfter?.(true, succ.data)
         }).catch(fail => {
             if (isCanceled(fail)) return

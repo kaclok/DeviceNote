@@ -275,7 +275,8 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 > |------|------|-------------------|--------|
 > | `/x/org/create` | 新建；`org_code` 可不传（服务端按「上级编码 + 3 位序号」生成），传了也必须是同一形态且全表唯一（含已撤销的组织），序号 001~999；`sort_no` 缺省取编码里的序号，`org_full_name` 落库后按库函数 `org_full_name_from_company` 重算（公司节点 = 自己的名字，部门 = 公司/…/本部门）；`orgStatus` 接受 1 正常（默认）/ 2 停用 / 3 已撤销（终态，建好不在树中显示，用于补录历史组织）；`parentOrgCode` 可指向任一正常组织，上级已停用 / 已撤销 / 层级到顶（编码将超 28 位，即超过 9 层）时拒绝 | `CREATE` | 无 |
 > | `/x/org/createDefaults` | 新建弹窗的默认值：`{parentOrgCode, parentOrgName, parentOrgFullName, nextOrgCode, nextSortNo}`。与 `create` 共用 `nextSeqOf`（上级状态 / 层级上限 / 序号用尽都在这里判），保证弹窗里看到的就是落库值；弹窗换上级时重取一次，并发下以 create 那次为准 | 无 | 无 |
-> | `/x/org/update` | 更名 / 调整 `sort_no` / `org_type` / 备注；只传要改的字段。**服务端只写「确实变了」的字段**：提交值与库中一致（同名重复提交、页面拿旧值再提交）返回 400「提交值与当前一致，没有需要修改的内容」，不会产生空 `SET` 的 SQL，也不记批次；改名校验同级重名（`org_status <> 3` 范围内），并重算整棵子树 `org_full_name`。前端入口 = 概要行「更名」按钮（只提交 `orgName` 一个字段） | 改名 `RENAME`，否则 `UPDATE` | 无 |
+> | `/x/org/update` | **属性更新：只改 `org_type` / `sort_no` / 备注**（不动名称、不动上级，因此不影响子树全称）。只传要改的字段；一个字段都没变返回 400「提交值与当前一致，没有需要修改的内容」，不会产生空 `SET` 的 SQL，也不记批次；请求里只带 `orgName` 会被拒（提示走 `/x/org/rename`） | `UPDATE` | 无 |
+> | `/x/org/rename` | **更名（独立入口）**：只改 `org_name`（必填，且不能与原名相同；同级重名校验范围 `org_status <> 3`），并把整棵子树的 `org_full_name` 按库函数口径重算。前端入口 = 概要行「更名」按钮（只提交 `orgName` 一个字段）。属性变更走 `/x/org/update`，换上级走 `/x/org/move` —— 一个动作一个入口 | `RENAME` | 无 |
 > | `/x/org/move` | 调整上级（前端「移动」按钮）：编码不变，只改 `parent_org_code`（`sortNo` 不传则保持原值），重算子树全名并重建闭包。拒绝：目标是自己（「不能把组织挂到自己下面」）、目标是自己的下级（闭包表判环）、目标已撤销、**目标已停用**（与「停用后不接收新下级」同一口径）、目标下同名、上级没变又没给 `sortNo`（「上级没有变化」） | `MOVE` | 无 |
 > | `/x/org/merge` | 多个 source 并入 target：下级上挂、在任人员迁移、source 置撤销 | `MERGE` | source→target，`relation_type=1` |
 > | `/x/org/split` | 一个 source 拆成 ≥2 个平级新组织，人员按 `userIds` 分配 | `SPLIT` | source→各新组织，`relation_type=2` |
@@ -355,7 +356,8 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 | 组织 | `GET /x/org/get` ✅ | 单个组织详情，见上 |
 | 组织 | `POST /x/org/create` ✅ | 新建，编码服务端生成，可传排序与初始状态，见上 |
 | 组织 | `GET /x/org/createDefaults` ✅ | 新建弹窗默认值（编码 / 排序 / 上级全称），见上 |
-| 组织 | `POST /x/org/update` ✅ | 更名 / sort_no / org_type / 备注，见上 |
+| 组织 | `POST /x/org/update` ✅ | 只改 sort_no / org_type / 备注（不含名称、上级），见上 |
+| 组织 | `POST /x/org/rename` ✅ | 更名：改 org_name + 重算子树全名，RENAME 批次 |
 | 组织 | `POST /x/org/move` ✅ | 调整上级，防环 + 重算全名 + 重建闭包，见上 |
 | 组织 | `POST /x/org/merge` ✅ | 合并（含人员迁移），见上 |
 | 组织 | `POST /x/org/split` ✅ | 拆分（含人员分配），见上 |

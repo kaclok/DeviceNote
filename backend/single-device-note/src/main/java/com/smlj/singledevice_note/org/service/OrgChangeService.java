@@ -14,6 +14,7 @@ import com.smlj.singledevice_note.org.o.req.OrgCreateReq;
 import com.smlj.singledevice_note.org.o.req.OrgMergeReq;
 import com.smlj.singledevice_note.org.o.req.OrgMoveReq;
 import com.smlj.singledevice_note.org.o.req.OrgOpReq;
+import com.smlj.singledevice_note.org.o.req.OrgRenameReq;
 import com.smlj.singledevice_note.org.o.req.OrgRevokeReq;
 import com.smlj.singledevice_note.org.o.req.OrgSortReq;
 import com.smlj.singledevice_note.org.o.req.OrgSplitReq;
@@ -194,7 +195,10 @@ public class OrgChangeService {
         return code;
     }
 
-    /* ================= 属性更新（更名 / sort_no / org_type / 备注） ================= */
+    /* ================= 属性更新（sort_no / org_type / 备注） =================
+     * 只改「不牵连子树」的字段：更名会重算整棵子树全称、换上级会改层级，各自走独立入口
+     * （rename / move）。一个动作一个入口，避免同一次提交里既改名又动层级、回滚边界说不清。
+     */
 
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> update(OrgUpdateReq req) {
@@ -202,21 +206,13 @@ public class OrgChangeService {
         TOrg old = mustGet(code);
         if (isRevoked(old)) throw err("已撤销的组织不可修改");
 
-        String name = StringUtils.hasText(req.getOrgName()) ? req.getOrgName().trim() : null;
         Integer type = req.getOrgType();
         Integer sortNo = req.getSortNo();
         String remark = req.getRemark();
         if (type != null) checkType(type);
-        if (name == null && type == null && sortNo == null && remark == null) {
-            throw err("没有要更新的字段（org_name / org_type / sort_no / remark）");
-        }
-
-        boolean nameChanged = name != null && !name.equals(old.getOrgName());
-        if (nameChanged) {
-            checkName(name);
-            if (orgDao.countSiblingName(old.getParentOrgCode(), name, code) > 0) {
-                throw err("同级下已存在同名组织：" + name);
-            }
+        if (type == null && sortNo == null && remark == null) {
+            throw err("没有要更新的字段（org_type / sort_no / remark）；"
+                    + "更名请走 /x/org/rename，调整上级请走 /x/org/move");
         }
 
         /*
@@ -226,26 +222,51 @@ public class OrgChangeService {
          */
         TOrg patch = new TOrg();
         patch.setOrgCode(code);
-        if (nameChanged) patch.setOrgName(name);
         if (type != null && !type.equals(old.getOrgType())) patch.setOrgType(type);
         if (sortNo != null && !sortNo.equals(old.getSortNo())) patch.setSortNo(sortNo);
         if (remark != null && !remark.equals(old.getRemark())) patch.setRemark(remark);
 
-        if (patch.getOrgName() == null && patch.getOrgType() == null
-                && patch.getSortNo() == null && patch.getRemark() == null) {
+        if (patch.getOrgType() == null && patch.getSortNo() == null && patch.getRemark() == null) {
             throw err("提交值与当前一致，没有需要修改的内容");
         }
 
         orgDao.updateOrg(patch);
 
-        // 改名会让整棵子树的 org_full_name 失效，必须从本节点往下按口径重算
-        if (nameChanged) orgDao.refreshFullNameTree(code);
+        String batchNo = record(OrgChangeType.UPDATE, req, "属性变更：" + old.getOrgName(), null);
+        log.info("组织属性更新 code={} batch={}", code, batchNo);
+        return result(batchNo, code);
+    }
 
-        String title = nameChanged
-                ? "更名：" + old.getOrgName() + " → " + name
-                : "属性变更：" + old.getOrgName();
-        String batchNo = record(nameChanged ? OrgChangeType.RENAME : OrgChangeType.UPDATE, req, title, null);
-        log.info("组织更新 code={} 改名={} batch={}", code, nameChanged, batchNo);
+    /* ================= 更名（独立入口） ================= */
+
+    /**
+     * 更名：只改 org_name + 重算整棵子树的 org_full_name，记 RENAME 批次。
+     * 不处理 org_type / sort_no / remark（那是 update 的事），也不动 parent_org_code（那是 move 的事）。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> rename(OrgRenameReq req) {
+        String code = requireText(req.getOrgCode(), "orgCode 不能为空");
+        String name = requireText(req.getOrgName(), "组织名称不能为空").trim();
+        checkName(name);
+
+        TOrg old = mustGet(code);
+        if (isRevoked(old)) throw err("已撤销的组织不可更名");
+        if (name.equals(old.getOrgName())) throw err("名称没有变化");
+        // 重名是「同级」概念：只在未撤销的兄弟里判
+        if (orgDao.countSiblingName(old.getParentOrgCode(), name, code) > 0) {
+            throw err("同级下已存在同名组织：" + name);
+        }
+
+        TOrg patch = new TOrg();
+        patch.setOrgCode(code);
+        patch.setOrgName(name);
+        orgDao.updateOrg(patch);
+
+        // 改名会让整棵子树的 org_full_name 失效，必须从本节点往下按口径重算
+        orgDao.refreshFullNameTree(code);
+
+        String batchNo = record(OrgChangeType.RENAME, req, "更名：" + old.getOrgName() + " → " + name, null);
+        log.info("组织更名 code={} {} -> {} batch={}", code, old.getOrgName(), name, batchNo);
         return result(batchNo, code);
     }
 

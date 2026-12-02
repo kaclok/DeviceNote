@@ -4,15 +4,14 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 /**
- * 组织属性更新：更名 / 调整 sort_no / 调整 org_type / 改备注。
- * 只传要改的字段，null 表示不动；改名会同步刷新整棵子树的 org_full_name。
+ * 组织属性更新：只改 org_type / sort_no / remark（不牵连层级与全称）。
+ * 更名走 /x/org/rename（会重算整棵子树全称），换上级走 /x/org/move —— 一个动作一个入口。
+ * 只传要改的字段，null 表示不动。
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class OrgUpdateReq extends OrgOpReq {
     private String orgCode;
-    /** 新名称；与原名相同视为未改 */
-    private String orgName;
     /** 1 公司 2 部门 */
     private Integer orgType;
     private Integer sortNo;

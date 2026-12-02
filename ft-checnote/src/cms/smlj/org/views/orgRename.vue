@@ -11,8 +11,9 @@ import {ArrowLeft} from "@element-plus/icons-vue"
 
 /**
  * 组织更名（子路由 /home/rename，顶替页签区）—— 原来是「组织更名」弹窗。
- * 只提交 orgName 一个字段：走 /x/org/update，后端自己辨认这是改名，
- * 顺带把整棵子树的 org_full_name 重算一遍并记 RENAME 批次，前端不要自己拼全称落库。
+ * 只提交 orgName 一个字段，走**独立的更名接口** /x/org/rename：
+ * 属性（类型/排序/备注）归 /x/org/update，换上级归 /x/org/move，更名只在这里发生；
+ * 后端顺手把整棵子树的 org_full_name 重算一遍并记 RENAME 批次，前端不要自己拼全称落库。
  */
 const router = useRouter()
 const route = useRoute()
@@ -70,7 +71,7 @@ function submit() {
             return
         }
         saving.value = true
-        sys.updateOrg({orgCode: o.orgCode, orgName: name}, undefined, () => {}, (r, data) => {
+        sys.renameOrg({orgCode: o.orgCode, orgName: name}, undefined, () => {}, (r, data) => {
             saving.value = false
             if (!r) {
                 notifyError(data, '更名失败')
