@@ -54,17 +54,52 @@
         order by dotime desc
     </select>
 
-    <select id="queryPointRecordCntOfLine" resultType="java.lang.Integer">
-        SELECT COUNT(DISTINCT r.rfid) as cnt FROM nfcpatrol.t_nfcpatrol_records_1 r
-        WHERE
-        (r.rfid IN (SELECT UNNEST(pointids) FROM nfcpatrol.t_nfcpatrol_line_1 WHERE id = #{lineid}))
+    <resultMap id="lineStatMap" type="com.smlj.singledevice_note.logic.o.vo.logic_entity.nfcpatrol.VNFCPatrolLineStat">
+        <result property="lineid" column="lineid"/>
+        <result property="preTime" column="pre_time"/>
+        <result property="cnt" column="cnt"/>
+    </resultMap>
 
-        <if test="queryBegin != null and queryBegin != ''">
-            and #{queryBegin}::timestamp &lt;= (r.dotime::timestamp)
-        </if>
-        <if test="queryEnd != null and queryEnd != ''">
-            and (r.dotime::timestamp) &lt;= #{queryEnd}::timestamp
-        </if>
+    <!--
+      一次查出某个班组下所有路线的「当前周期开始时间 + 已巡检位号数」。
+      替代逐条路线调 queryPointRecordCntOfLine 的 N+1 写法（12 条路线原本要 12 次全表扫描）。
+      周期开始时间的计算与 Java 版 _getPreDt 完全等价：
+        hours = floor((queryEnd - begintime) / 3600s)，pre = begintime + (hours / cycle) * cycle 小时
+      其中 cycle 按 (int) 截断，cycle <= 0 时视为无有效周期（pre_time 为 null，计数为 0）。
+    -->
+    <select id="queryLineStatByZzId" resultMap="lineStatMap">
+        WITH base AS (
+            SELECT id,
+                   pointids,
+                   begintime,
+                   trunc(cycle)::int AS cyc
+            FROM nfcpatrol.t_nfcpatrol_line_1
+            WHERE zzid = #{zzid}
+        ),
+        calc AS (
+            SELECT id,
+                   pointids,
+                   CASE
+                       WHEN #{queryEnd}::timestamp > begintime AND cyc > 0
+                           THEN begintime + (
+                               floor(extract(epoch FROM (#{queryEnd}::timestamp - begintime)) / (cyc * 3600))
+                               * cyc * 3600
+                           ) * interval '1 second'
+                       ELSE NULL
+                   END AS pre_time
+            FROM base
+        )
+        SELECT c.id       AS lineid,
+               c.pre_time AS pre_time,
+               COUNT(DISTINCT r.rfid) AS cnt
+        FROM calc c
+        LEFT JOIN nfcpatrol.t_nfcpatrol_records_1 r
+               ON r.rfid = ANY (c.pointids)
+              AND c.pre_time IS NOT NULL
+              AND r.dotime &gt;= c.pre_time
+              AND r.dotime &lt;= #{queryEnd}::timestamp
+        GROUP BY c.id, c.pre_time
+        ORDER BY c.id
     </select>
 
     <select id="querySeriesCount" resultType="java.lang.Integer">

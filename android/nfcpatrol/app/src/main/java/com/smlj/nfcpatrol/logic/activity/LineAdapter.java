@@ -13,7 +13,9 @@ import com.smlj.nfcpatrol.R;
 import com.smlj.nfcpatrol.logic.network.NFCPatrol.LineInfo;
 
 import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -23,6 +25,9 @@ import lombok.Setter;
 @Setter
 @NoArgsConstructor
 public class LineAdapter extends RecyclerView.Adapter<LineAdapter.ViewHolder> {
+    // 复用同一个 formatter，避免每次绑定都 new（onBind 会被频繁调用）
+    private static final SimpleDateFormat TIME_FMT = new SimpleDateFormat("yyyy-MM-dd HH", Locale.CHINA);
+
     private List<LineInfo> list;
 
     // ① 创建 ViewHolder
@@ -43,8 +48,10 @@ public class LineAdapter extends RecyclerView.Adapter<LineAdapter.ViewHolder> {
         // 左侧文字
         holder.tv_title.setText((position + 1) + ": " + line.getLine().getLinename());
 
-        var sdf = new SimpleDateFormat("yyyy-MM-dd HH");
-        holder.tv_time.setText(sdf.format(line.getTime()) + "时开始" + "   (" + (int)(line.getLine().getCycle()) + "h）");
+        // 周期开始时间可能为 null（计划开始时间还没到），这里做空值保护
+        Date startTime = line.getTime();
+        String startText = startTime == null ? "--" : TIME_FMT.format(startTime) + "时开始";
+        holder.tv_time.setText(startText + "   (" + (int) (line.getLine().getCycle()) + "h）");
 
         var finishCnt = line.getFinishCnt();
         var pointIds = line.getLine().getPointids();

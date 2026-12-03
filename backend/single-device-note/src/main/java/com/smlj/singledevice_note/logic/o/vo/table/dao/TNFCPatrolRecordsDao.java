@@ -1,6 +1,7 @@
 package com.smlj.singledevice_note.logic.o.vo.table.dao;
 
 import com.smlj.singledevice_note.logic.o.vo.logic_entity.nfcpatrol.VNFCPatrolLineRecord;
+import com.smlj.singledevice_note.logic.o.vo.logic_entity.nfcpatrol.VNFCPatrolLineStat;
 import com.smlj.singledevice_note.logic.o.vo.table.entity.TNFCPatrolRecords;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -34,7 +35,6 @@ public interface TNFCPatrolRecordsDao {
                          @Param("queryBegin") String queryBegin,
                          @Param("queryEnd") String queryEnd);
 
-    int queryPointRecordCntOfLine(@Param("lineid") Integer lineid,
-                                  @Param("queryBegin") String queryBegin,
-                                  @Param("queryEnd") String queryEnd);
+    ArrayList<VNFCPatrolLineStat> queryLineStatByZzId(@Param("zzid") String zzid,
+                                                      @Param("queryEnd") String queryEnd);
 }

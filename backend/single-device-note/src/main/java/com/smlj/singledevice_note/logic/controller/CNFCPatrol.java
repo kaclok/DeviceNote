@@ -7,6 +7,7 @@ import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageSerializable;
 import com.smlj.singledevice_note.core.o.dto.KV;
 import com.smlj.singledevice_note.core.o.to.Result;
+import com.smlj.singledevice_note.logic.o.vo.logic_entity.nfcpatrol.VNFCPatrolLineStat;
 import com.smlj.singledevice_note.logic.o.vo.table.dao.*;
 import com.smlj.singledevice_note.logic.o.vo.table.entity.*;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -298,16 +299,27 @@ public class CNFCPatrol {
         var aimDt = DateUtil.parse(queryTime, sdf);
         var lines = lineDao.queryByZzId(deptid);
         if (lines != null && !lines.isEmpty()) {
+            // 一次聚合查出所有路线的「周期开始时间 + 已巡检位号数」，
+            // 替代原先每条路线各查一次 count 的 N+1 写法。
+            var end = sdf.format(aimDt);
+            var stats = recordsDao.queryLineStatByZzId(deptid, end);
+            var statMap = new HashMap<Integer, VNFCPatrolLineStat>();
+            if (stats != null) {
+                for (var st : stats) {
+                    statMap.put(st.getLineid(), st);
+                }
+            }
+
             for (var line : lines) {
                 LineInfo one = new LineInfo();
                 ls.add(one);
 
                 one.setLine(line);
-                var preDt = _getPreDt(line, aimDt);
-                one.setTime(preDt);
-                var begin = sdf.format(preDt);
-                var end = sdf.format(aimDt);
-                one.setFinishCnt(recordsDao.queryPointRecordCntOfLine(line.getId(), begin, end));
+                var st = statMap.get(line.getId());
+                if (st != null) {
+                    one.setTime(st.getPreTime());
+                    one.setFinishCnt(st.getCnt());
+                }
             }
         }
 
@@ -439,18 +451,6 @@ public class CNFCPatrol {
 
         int r = recordsDao.insert(record);
         return Result.sf(r > 0);
-    }
-
-    private Date _getPreDt(TNFCPatrolLine line, Date targetTime) {
-        var diff = targetTime.getTime() - line.getBegintime().getTime();
-        if (diff > 0) {
-            long seconds = diff / 1000;
-            long hours = seconds / 3600;
-            int cycle = (int) (line.getCycle());
-            long cycleSegment = hours / cycle;
-            return new Date(line.getBegintime().getTime() + cycleSegment * cycle * 3600 * 1000);
-        }
-        return null;
     }
 
     // 提交某个巡检点的位号录入结果（带 detail，写 t_nfcpatrol_records_1）

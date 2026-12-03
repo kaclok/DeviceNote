@@ -10,8 +10,19 @@ import okhttp3.logging.HttpLoggingInterceptor;
 public class OkHttpProvider {
     private static OkHttpClient _instance;
 
+    // 由 App.onCreate 按 ApplicationInfo.FLAG_DEBUGGABLE 设置：
+    // debug 包打印完整请求/响应体，release 包完全不打印（大响应体的日志拼接会拖慢请求）
+    private static boolean debug = false;
+
+    public static void setDebug(boolean value) {
+        debug = value;
+    }
+
     public static OkHttpClient instance() {
         if (_instance == null) {
+            HttpLoggingInterceptor logInterceptor = new HttpLoggingInterceptor();
+            logInterceptor.setLevel(debug ? HttpLoggingInterceptor.Level.BODY : HttpLoggingInterceptor.Level.NONE);
+
             _instance = new OkHttpClient.Builder()
                     // 添加拦截器
                     .addInterceptor(headerInterceptor)
@@ -23,8 +34,6 @@ public class OkHttpProvider {
         }
         return _instance;
     }
-
-    private static final Interceptor logInterceptor = new HttpLoggingInterceptor().setLevel(HttpLoggingInterceptor.Level.BODY);
 
     private static final Interceptor headerInterceptor = chain -> {
         Request original = chain.request();

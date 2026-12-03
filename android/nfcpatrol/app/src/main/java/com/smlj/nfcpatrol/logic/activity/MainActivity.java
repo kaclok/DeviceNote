@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.View;
 import android.webkit.WebView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -39,6 +40,10 @@ public class MainActivity extends AppCompatActivity implements LineAdapter.OnIte
     private LineAdapter lineAdapter = new LineAdapter();
     private RecyclerView recyclerView;
     private LineInfo selectedLine;
+    private View loadingView;
+    private TextView emptyView;
+    // 只有提交/巡检后返回才需要重新拉取，避免每次 onResume 都白等一次网络
+    private boolean needRefresh = false;
 
     @SuppressLint("SetTextI18n")
     @Override
@@ -89,13 +94,33 @@ public class MainActivity extends AppCompatActivity implements LineAdapter.OnIte
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
         lineAdapter = new LineAdapter();
         lineAdapter.setOnItemClickListener(this);
+        // adapter 只设置一次，后续刷新走 notifyDataSetChanged，保留 RecycledViewPool
+        recyclerView.setAdapter(lineAdapter);
+
+        loadingView = findViewById(R.id.layout_loading);
+        emptyView = findViewById(R.id.tv_empty);
+
+        // 首次加载放这里，onResume 不再无条件刷新，避免连点/返回时重复请求
+        Refresh(selectedZzId);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
 
-        Refresh(selectedZzId);
+        if (needRefresh) {
+            needRefresh = false;
+            Refresh(selectedZzId);
+        }
+    }
+
+    private void showLoading(boolean show) {
+        if (loadingView != null) {
+            loadingView.setVisibility(show ? View.VISIBLE : View.GONE);
+        }
+        if (show && emptyView != null) {
+            emptyView.setVisibility(View.GONE);
+        }
     }
 
     private void Refresh(String zzId) {
@@ -104,18 +129,32 @@ public class MainActivity extends AppCompatActivity implements LineAdapter.OnIte
             callLines.cancel();
         }
 
+        showLoading(true);
         callLines = NFCPatrolDao.instance().queryLinesByDept(zzId);
         callLines.enqueue(new ActivitySafeCallback<ArrayList<LineInfo>>(this) {
             @Override
             protected void onSafeResponse(Activity activity, Call<ArrayList<LineInfo>> call, ArrayList<LineInfo> resp) {
                 var ls = resp;
-                if (ls == null || ls.isEmpty()) {
-                    Toast toast = Toast.makeText(activity, "当前班组无巡检计划", Toast.LENGTH_SHORT);
-                    toast.setGravity(Gravity.CENTER, 0, 0);
-                    toast.show();
-                }
+                boolean isEmpty = (ls == null || ls.isEmpty());
+
                 lineAdapter.setList(ls);
-                recyclerView.setAdapter(lineAdapter);
+                lineAdapter.notifyDataSetChanged();
+                if (emptyView != null) {
+                    emptyView.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
+                }
+                showLoading(false);
+            }
+
+            @Override
+            protected void onSafeFailure(Activity activity, Call<ArrayList<LineInfo>> call, Throwable t) {
+                // 主动取消（切换/连续刷新）不算失败，不要清掉加载态
+                if (call.isCanceled()) {
+                    return;
+                }
+                showLoading(false);
+                Toast toast = Toast.makeText(activity, "巡检计划加载失败：" + (t.getMessage() == null ? "网络异常" : t.getMessage()), Toast.LENGTH_LONG);
+                toast.setGravity(Gravity.CENTER, 0, 0);
+                toast.show();
             }
         });
     }
@@ -133,6 +172,8 @@ public class MainActivity extends AppCompatActivity implements LineAdapter.OnIte
             intent.putExtra("person", getIntent().getStringExtra("person"));
             intent.putExtra("deptId", getIntent().getStringExtra("deptId"));
             intent.putExtra("deptName", getIntent().getStringExtra("deptName"));
+            // 从位号页返回后已巡检数可能变化，标记一次刷新
+            needRefresh = true;
             startActivity(intent);
         }
     }
@@ -172,6 +213,8 @@ public class MainActivity extends AppCompatActivity implements LineAdapter.OnIte
                                 intent.putExtra("person", getIntent().getStringExtra("person"));
                                 intent.putExtra("deptId", getIntent().getStringExtra("deptId"));
                                 intent.putExtra("deptName", getIntent().getStringExtra("deptName"));
+                                // 巡检提交后返回，需要刷新已巡检数
+                                needRefresh = true;
                                 startActivity(intent);
                             }
                         }
