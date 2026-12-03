@@ -1,28 +1,26 @@
 <template>
-  <div :class="['app-root', darkTheme ? 'theme-dark' : 'theme-light']">
-    <div class="game-shell">
-      <!-- Top Header -->
-      <header class="header-bar">
-        <div class="header-title">
-          <h1>Blocks Puzzle 8x8</h1>
-          <p class="subtitle">{{ t.subtitle }}</p>
-        </div>
-        <div class="header-actions">
-          <el-button size="small" type="info" @click="statsVisible = true">
-            {{ t.stats }}
-          </el-button>
-          <el-button size="small" type="info" @click="toggleLang">
-            {{ lang }}
-          </el-button>
-          <el-button size="small" type="info" @click="toggleTheme">
-            {{ darkTheme ? '☀️' : '🌙' }}
-          </el-button>
-        </div>
-      </header>
+  <div class="app-root" :style="themeVars">
+    <!-- Level Preview / Select Page -->
+    <LevelSelect
+      v-if="viewMode === 'select'"
+      :lang="lang"
+      :current-level="currentLevelNum"
+      :cleared-levels="clearedLevels"
+      :t="t"
+      :last-attempted-level="lastAttemptedLevel"
+      @select-level="enterLevel"
+      @open-settings="settingsVisible = true"
+      @open-stats="statsVisible = true"
+    />
 
-      <!-- Level & Action Bar -->
+    <!-- Game Play Page -->
+    <div v-else class="game-shell">
+      <!-- Top Control Bar (No title, Settings holds Lang & Theme) -->
       <section class="control-bar">
         <div class="level-pill">
+          <el-button size="small" type="info" @click="goBackToLevels(true)">
+            {{ t.backToLevels }}
+          </el-button>
           <el-button
             size="small"
             type="success"
@@ -31,11 +29,18 @@
           >
             {{ t.prev }}
           </el-button>
-          <div class="level-info">
-            <span class="level-text">{{ t.level(currentLevelNum) }}</span>
-            <el-tag :type="diffTagType" size="small" effect="dark">{{ t[levelData.diff] }}</el-tag>
-          </div>
-          <el-button size="small" type="info" @click="startLevel(currentLevelNum + 1)">
+          <span class="level-title-wrap">
+            <span class="level-text" :style="{ color: diffColor }">
+              {{ `${t.levelPrefix} ${currentLevelNum}` }}
+            </span>
+            <span v-if="isCurrentCleared" class="cleared-circle" aria-label="cleared">✓</span>
+          </span>
+          <el-button
+            size="small"
+            type="info"
+            :disabled="currentLevelNum >= totalLevels"
+            @click="startLevel(currentLevelNum + 1)"
+          >
             {{ t.next }}
           </el-button>
         </div>
@@ -47,10 +52,16 @@
             :disabled="hintsLeft <= 0 || allPlaced"
             @click="useHint"
           >
-            {{ t.hint(hintsLeft) }}
+            {{ `${t.hint}(${hintsLeft})` }}
           </el-button>
           <el-button size="small" type="info" @click="startLevel(currentLevelNum)">
             {{ t.reset }}
+          </el-button>
+          <el-button size="small" type="info" @click="statsVisible = true">
+            {{ progressText }}
+          </el-button>
+          <el-button size="small" type="info" @click="settingsVisible = true">
+            ⚙️
           </el-button>
         </div>
       </section>
@@ -64,6 +75,7 @@
             @pointerdown="onBoardPointerDown"
             @contextmenu.prevent
           />
+          <div v-if="isCurrentCleared" class="board-cleared-badge" aria-label="cleared">✓</div>
         </div>
       </main>
 
@@ -103,9 +115,26 @@
       <p style="margin: 0; text-align: center">{{ t.winDesc }}</p>
       <template #footer>
         <el-button @click="startLevel(currentLevelNum)">{{ t.replay }}</el-button>
-        <el-button type="success" @click="startLevel(currentLevelNum + 1)">{{ t.nextBtn }}</el-button>
+        <el-button
+          v-if="currentLevelNum < totalLevels"
+          type="success"
+          @click="startLevel(currentLevelNum + 1)"
+        >
+          {{ t.nextBtn }}
+        </el-button>
       </template>
     </el-dialog>
+
+    <!-- Settings Dialog (Language & Day/Night Theme) -->
+    <SettingsDialog
+      v-model:visible="settingsVisible"
+      :lang="lang"
+      :dark-theme="darkTheme"
+      :t="t"
+      @update:lang="setLang"
+      @update:dark-theme="setTheme"
+      @export-data="handleExportData"
+    />
 
     <!-- ECharts Stats Dialog -->
     <StatsDialog
@@ -121,17 +150,28 @@
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import { GRID_SIZE, generateLevel, playTone } from './utils/levelGenerator'
+import {
+  GRID_SIZE,
+  TOTAL_LEVELS,
+  getLevel,
+  getDifficultyColor,
+  playTone
+} from './utils/levelGenerator'
+import { loadProgressData, saveProgressData, exportProgressJsonFile } from './utils/progressStore'
+import gdConfig from './data/gd.json'
+import LevelSelect from './components/LevelSelect.vue'
+import SettingsDialog from './components/SettingsDialog.vue'
 import StatsDialog from './components/StatsDialog.vue'
 
 const STORAGE_LEVEL_KEY = 'bp8x8_rect_level_v1'
 const STORAGE_THEME_KEY = 'bp8x8_rect_theme_v1'
+const STORAGE_LANG_KEY = 'bp8x8_rect_lang_v1'
 const STORAGE_CLEARED_KEY = 'bp8x8_cleared_levels_v1'
 
 function loadInt(k, fb) {
   try {
     const v = parseInt(localStorage.getItem(k), 10)
-    return Number.isFinite(v) && v >= 1 ? v : fb
+    return Number.isFinite(v) && v >= 1 && v <= TOTAL_LEVELS ? v : fb
   } catch {
     return fb
   }
@@ -140,6 +180,13 @@ function loadBool(k, fb) {
   try {
     const v = localStorage.getItem(k)
     return v === null ? fb : v === 'true'
+  } catch {
+    return fb
+  }
+}
+function loadStr(k, fb) {
+  try {
+    return localStorage.getItem(k) || fb
   } catch {
     return fb
   }
@@ -158,16 +205,22 @@ function saveVal(k, v) {
   } catch {}
 }
 
+const totalLevels = TOTAL_LEVELS
+const viewMode = ref('select')
 const currentLevelNum = ref(loadInt(STORAGE_LEVEL_KEY, 1))
 const darkTheme = ref(loadBool(STORAGE_THEME_KEY, false))
-const lang = ref('CN')
-const levelData = ref(generateLevel(currentLevelNum.value))
+const lang = ref(loadStr(STORAGE_LANG_KEY, 'CN'))
+const levelData = ref(getLevel(currentLevelNum.value))
 const boardGrid = ref([])
 const selectedPieceId = ref(null)
 const hintsLeft = ref(2)
 const winVisible = ref(false)
 const statsVisible = ref(false)
-const clearedLevels = ref(loadJson(STORAGE_CLEARED_KEY, []))
+const settingsVisible = ref(false)
+const progressState = loadProgressData()
+const clearedLevels = ref(progressState.clearedLevels)
+const lastAttemptedLevel = ref(progressState.lastAttemptedLevel)
+const levelStatusMap = ref(progressState.levelStatus)
 
 const boardWrapRef = ref(null)
 const boardCanvasRef = ref(null)
@@ -181,49 +234,25 @@ function setThumbCanvasRef(id, el) {
   else thumbCanvasMap.delete(id)
 }
 
-const i18n = {
-  CN: {
-    subtitle: '轻点方块直接旋转 · 直接拖动方块放置到棋盘',
-    stats: '统计',
-    prev: '◀ 上关',
-    next: '下关 ▶',
-    level: (n) => `关卡 ${n}`,
-    easy: '简单',
-    medium: '中等',
-    hard: '困难',
-    hint: (n) => `提示 (${n})`,
-    reset: '重置',
-    trayHeading: '可用方块：',
-    trayTip: '轻点方块旋转 · 棋盘上先下后上快拖旋转',
-    winTitle: '🎉 关卡完成！',
-    winDesc: '所有方块已完美填入 8×8 棋盘',
-    replay: '重玩本关',
-    nextBtn: '下一关 ▶'
-  },
-  EN: {
-    subtitle: 'Tap block to rotate · Drag directly onto board',
-    stats: 'Stats',
-    prev: '◀ Prev',
-    next: 'Next ▶',
-    level: (n) => `Level ${n}`,
-    easy: 'Easy',
-    medium: 'Medium',
-    hard: 'Hard',
-    hint: (n) => `Hint (${n})`,
-    reset: 'Reset',
-    trayHeading: 'Available Blocks:',
-    trayTip: 'Tap to rotate · Drag down-then-up on board to rotate',
-    winTitle: '🎉 Level Complete!',
-    winDesc: 'All blocks fit cleanly on the 8×8 board',
-    replay: 'Replay',
-    nextBtn: 'Next ▶'
-  }
-}
-
-const t = computed(() => i18n[lang.value])
-const diffTagType = computed(() =>
-  levelData.value.diff === 'easy' ? 'success' : levelData.value.diff === 'medium' ? 'warning' : 'danger'
-)
+const t = computed(() => gdConfig.i18n[lang.value] || gdConfig.i18n.CN)
+const activeTheme = computed(() => (darkTheme.value ? gdConfig.themes.dark : gdConfig.themes.light))
+const themeVars = computed(() => ({
+  '--app-bg': activeTheme.value.appBg,
+  '--text-color': activeTheme.value.textColor,
+  '--card-bg': activeTheme.value.cardBg,
+  '--card-border': activeTheme.value.cardBorder,
+  '--board-frame-bg': activeTheme.value.boardFrameBg,
+  '--board-bg': activeTheme.value.boardBg,
+  '--pill-bg': activeTheme.value.pillBg,
+  '--pill-text': activeTheme.value.pillText,
+  '--obs-fill': activeTheme.value.obsFill,
+  '--obs-border': activeTheme.value.obsBorder,
+  backgroundColor: activeTheme.value.appBg,
+  color: activeTheme.value.textColor
+}))
+const diffColor = computed(() => getDifficultyColor(levelData.value.diff))
+const isCurrentCleared = computed(() => clearedLevels.value.includes(currentLevelNum.value))
+const progressText = computed(() => `${clearedLevels.value.length}/${TOTAL_LEVELS}`)
 const allPlaced = computed(() => levelData.value.pieces.every((p) => p.placed))
 const placedCellsCount = computed(() =>
   levelData.value.pieces.reduce((sum, p) => sum + (p.placed ? p.w * p.h : 0), 0)
@@ -233,21 +262,65 @@ function applyBodyTheme() {
   document.documentElement.classList.toggle('dark', darkTheme.value)
 }
 
-function toggleLang() {
-  lang.value = lang.value === 'CN' ? 'EN' : 'CN'
+function setLang(val) {
+  lang.value = val
+  saveVal(STORAGE_LANG_KEY, val)
 }
 
-function toggleTheme() {
-  darkTheme.value = !darkTheme.value
-  saveVal(STORAGE_THEME_KEY, String(darkTheme.value))
+function handleExportData() {
+  exportProgressJsonFile({
+    totalLevels: TOTAL_LEVELS,
+    lastAttemptedLevel: lastAttemptedLevel.value,
+    clearedLevels: clearedLevels.value,
+    levelStatus: levelStatusMap.value
+  })
+}
+
+function setTheme(val) {
+  darkTheme.value = val
+  saveVal(STORAGE_THEME_KEY, String(val))
   applyBodyTheme()
-  renderAll()
+  if (viewMode.value === 'play') renderAll()
+}
+
+function enterLevel(num, pushHash = true) {
+  const target = Math.max(1, Math.min(TOTAL_LEVELS, num))
+  if (pushHash) {
+    const h = `#/level/${target}`
+    if (window.location.hash !== h) window.location.hash = h
+  }
+  viewMode.value = 'play'
+  startLevel(target)
+}
+
+function goBackToLevels(pushHash = true) {
+  if (pushHash && window.location.hash !== '#/levels') {
+    window.location.hash = '#/levels'
+  }
+  viewMode.value = 'select'
+}
+
+function syncRouteFromHash() {
+  const h = window.location.hash || '#/levels'
+  const m = h.match(/^#\/level\/(\d+)$/)
+  if (m) {
+    enterLevel(parseInt(m[1], 10), false)
+  } else {
+    goBackToLevels(false)
+  }
 }
 
 function startLevel(num) {
-  currentLevelNum.value = Math.max(1, num)
+  currentLevelNum.value = Math.max(1, Math.min(TOTAL_LEVELS, num))
+  lastAttemptedLevel.value = currentLevelNum.value
+  saveProgressData({
+    totalLevels: TOTAL_LEVELS,
+    lastAttemptedLevel: lastAttemptedLevel.value,
+    clearedLevels: clearedLevels.value,
+    levelStatus: levelStatusMap.value
+  })
   saveVal(STORAGE_LEVEL_KEY, String(currentLevelNum.value))
-  levelData.value = generateLevel(currentLevelNum.value)
+  levelData.value = getLevel(currentLevelNum.value)
   const grid = Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(null))
   for (const obs of levelData.value.obstacles) {
     grid[obs.r][obs.c] = 'OBS'
@@ -335,8 +408,14 @@ function checkWin() {
   if (levelData.value.pieces.every((p) => p.placed)) {
     if (!clearedLevels.value.includes(currentLevelNum.value)) {
       clearedLevels.value = [...clearedLevels.value, currentLevelNum.value]
-      saveVal(STORAGE_CLEARED_KEY, clearedLevels.value)
     }
+    levelStatusMap.value[String(currentLevelNum.value)] = { cleared: true }
+    saveProgressData({
+      totalLevels: TOTAL_LEVELS,
+      lastAttemptedLevel: lastAttemptedLevel.value,
+      clearedLevels: clearedLevels.value,
+      levelStatus: levelStatusMap.value
+    })
     playTone(523, 0.12, 'sine', 659)
     setTimeout(() => playTone(659, 0.16, 'sine', 880), 110)
     setTimeout(() => {
@@ -419,11 +498,11 @@ function drawBoard() {
   const { size, pad, inner, cell } = getBoardMetrics()
   ctx.clearRect(0, 0, size, size)
 
-  ctx.fillStyle = '#262629'
+  ctx.fillStyle = activeTheme.value.boardBg
   ctx.fillRect(0, 0, size, size)
 
   ctx.save()
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)'
+  ctx.strokeStyle = activeTheme.value.boardGridLine
   ctx.lineWidth = 1
   ctx.setLineDash([4, 4])
   for (let i = 1; i < GRID_SIZE; i++) {
@@ -447,7 +526,7 @@ function drawBoard() {
       1,
       1,
       cell,
-      { fill: '#cbd5e1', border: '#0f172a' },
+      { fill: activeTheme.value.obsFill, border: activeTheme.value.obsBorder },
       1,
       false
     )
@@ -557,6 +636,7 @@ function renderAll() {
 }
 
 function resizeAll() {
+  if (viewMode.value !== 'play') return
   const dpr = window.devicePixelRatio || 1
   if (!boardWrapRef.value || !boardCanvasRef.value) return
   const { size } = getBoardMetrics()
@@ -658,7 +738,7 @@ function onWindowPointerMove(e) {
     playTone(320, 0.05, 'triangle', 420)
     renderThumbs()
   }
-  if (drag.isDragging) {
+  if (drag.isDragging && boardCanvasRef.value) {
     const boardRect = boardCanvasRef.value.getBoundingClientRect()
     if (
       drag.curY <= boardRect.bottom + 12 &&
@@ -754,7 +834,9 @@ function onWindowPointerCancel(e) {
 
 onMounted(() => {
   applyBodyTheme()
-  startLevel(currentLevelNum.value)
+  if (!window.location.hash) window.location.hash = '#/levels'
+  syncRouteFromHash()
+  window.addEventListener('hashchange', syncRouteFromHash)
   window.addEventListener('pointermove', onWindowPointerMove)
   window.addEventListener('pointerup', onWindowPointerUp)
   window.addEventListener('pointercancel', onWindowPointerCancel)
@@ -762,6 +844,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', syncRouteFromHash)
   window.removeEventListener('pointermove', onWindowPointerMove)
   window.removeEventListener('pointerup', onWindowPointerUp)
   window.removeEventListener('pointercancel', onWindowPointerCancel)
@@ -771,99 +854,78 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .app-root {
-  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: 10px;
+  padding: 8px;
+  box-sizing: border-box;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   user-select: none;
   -webkit-user-select: none;
+  overflow-x: hidden;
   transition: background-color 0.2s ease, color 0.2s ease;
-}
-.theme-light {
-  background-color: #f1f5f9;
-  color: #0f172a;
-}
-.theme-dark {
-  background-color: #0f172a;
-  color: #f8fafc;
 }
 .game-shell {
   width: 100%;
-  max-width: 420px;
+  max-width: 440px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   touch-action: none;
 }
-.header-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 8px;
-}
-.header-title h1 {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 800;
-  line-height: 1.2;
-}
-.subtitle {
-  margin: 2px 0 0;
-  font-size: 12px;
-  opacity: 0.7;
-}
-.header-actions {
-  display: flex;
-  gap: 6px;
-  flex-shrink: 0;
-}
 .control-bar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 .level-pill {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  background: #1e293b;
-  color: #fff;
+  gap: 4px;
+  background: var(--pill-bg);
+  color: var(--pill-text);
   padding: 4px 6px;
   border-radius: 12px;
   flex: 1;
   min-width: 210px;
 }
-.level-info {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.level-pill :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 .level-text {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 800;
+  padding: 0 4px;
+  white-space: nowrap;
 }
 .action-btns {
   display: flex;
-  gap: 6px;
+  gap: 4px;
+}
+.action-btns :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 .board-frame {
   width: 100%;
   border-radius: 16px;
   padding: 8px;
-  background: #1c1c1e;
+  background: var(--board-frame-bg);
   box-shadow: 0 12px 24px rgba(0, 0, 0, 0.2);
 }
-.board-wrap {
+.level-title-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.cleared-circle { width: 16px; height: 16px; border-radius: 9999px; background: #10b981; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 800; }
+.board-cleared-badge { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 9999px; background: rgba(16,185,129,0.92); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; pointer-events: none; }
+.board-wrap { position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
   border-radius: 8px;
   overflow: hidden;
-  background: #262629;
+  background: var(--board-bg);
 }
 .board-canvas {
   display: block;
@@ -897,8 +959,8 @@ onBeforeUnmount(() => {
   position: relative;
   aspect-ratio: 1 / 1;
   border-radius: 12px;
-  border: 2px solid rgba(148, 163, 184, 0.45);
-  background: rgba(255, 255, 255, 0.9);
+  border: 2px solid var(--card-border);
+  background: var(--card-bg);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -907,10 +969,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
-.theme-dark .thumb-slot {
-  background: rgba(30, 41, 59, 0.85);
-  border-color: #334155;
-}
+
 .thumb-slot.is-selected:not(.is-placed) {
   border-color: #3b82f6;
   box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25);
