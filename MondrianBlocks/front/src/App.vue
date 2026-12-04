@@ -6,6 +6,7 @@
       :lang="lang"
       :current-level="currentLevelNum"
       :cleared-levels="clearedLevels"
+      :level-status="levelStatusMap"
       :t="t"
       :last-attempted-level="lastAttemptedLevel"
       @select-level="enterLevel"
@@ -15,12 +16,29 @@
 
     <!-- Game Play Page -->
     <div v-else class="game-shell">
-      <!-- Top Control Bar (No title, Settings holds Lang & Theme) -->
+      <!-- Top Control Bar (2 clean rows, zero overlap on any width) -->
       <section class="control-bar">
-        <div class="level-pill">
+        <div class="top-action-row">
           <el-button size="small" type="info" @click="goBackToLevels(true)">
             {{ t.backToLevels }}
           </el-button>
+          <div class="action-btns">
+            <el-button
+              size="small"
+              type="warning"
+              :disabled="hintsLeft <= 0 || allPlaced"
+              @click="useHint"
+            >
+              {{ `${t.hint}(${hintsLeft})` }}
+            </el-button>
+            <el-button size="small" type="info" @click="startLevel(currentLevelNum, true)">
+              {{ t.reset }}
+            </el-button>
+            <span class="progress-plain-text">{{ progressText }}</span>
+          </div>
+        </div>
+
+        <div class="level-pill">
           <el-button
             size="small"
             type="success"
@@ -44,26 +62,6 @@
             {{ t.next }}
           </el-button>
         </div>
-
-        <div class="action-btns">
-          <el-button
-            size="small"
-            type="warning"
-            :disabled="hintsLeft <= 0 || allPlaced"
-            @click="useHint"
-          >
-            {{ `${t.hint}(${hintsLeft})` }}
-          </el-button>
-          <el-button size="small" type="info" @click="startLevel(currentLevelNum)">
-            {{ t.reset }}
-          </el-button>
-          <el-button size="small" type="info" @click="statsVisible = true">
-            {{ progressText }}
-          </el-button>
-          <el-button size="small" type="info" @click="settingsVisible = true">
-            ⚙️
-          </el-button>
-        </div>
       </section>
 
       <!-- 8x8 Board -->
@@ -75,7 +73,6 @@
             @pointerdown="onBoardPointerDown"
             @contextmenu.prevent
           />
-          <div v-if="isCurrentCleared" class="board-cleared-badge" aria-label="cleared">✓</div>
         </div>
       </main>
 
@@ -111,17 +108,18 @@
     <canvas ref="dragOverlayRef" class="drag-overlay" />
 
     <!-- Win Dialog -->
-    <el-dialog v-model="winVisible" :title="t.winTitle" width="320px" align-center>
-      <p style="margin: 0; text-align: center">{{ t.winDesc }}</p>
+    <el-dialog v-model="winVisible" :title="t.winTitle" width="300px" align-center>
       <template #footer>
-        <el-button @click="startLevel(currentLevelNum)">{{ t.replay }}</el-button>
-        <el-button
-          v-if="currentLevelNum < totalLevels"
-          type="success"
-          @click="startLevel(currentLevelNum + 1)"
-        >
-          {{ t.nextBtn }}
-        </el-button>
+        <div style="display: flex; justify-content: center; gap: 12px">
+          <el-button @click="startLevel(currentLevelNum, true)">{{ t.replay }}</el-button>
+          <el-button
+            v-if="currentLevelNum < totalLevels"
+            type="success"
+            @click="startLevel(currentLevelNum + 1)"
+          >
+            {{ t.nextBtn }}
+          </el-button>
+        </div>
       </template>
     </el-dialog>
 
@@ -213,7 +211,7 @@ const lang = ref(loadStr(STORAGE_LANG_KEY, 'CN'))
 const levelData = ref(getLevel(currentLevelNum.value))
 const boardGrid = ref([])
 const selectedPieceId = ref(null)
-const hintsLeft = ref(2)
+const hintsLeft = ref(8)
 const winVisible = ref(false)
 const statsVisible = ref(false)
 const settingsVisible = ref(false)
@@ -304,15 +302,22 @@ function syncRouteFromHash() {
   const h = window.location.hash || '#/levels'
   const m = h.match(/^#\/level\/(\d+)$/)
   if (m) {
-    enterLevel(parseInt(m[1], 10), false)
+    const lv = Math.max(1, Math.min(TOTAL_LEVELS, parseInt(m[1], 10)))
+    if (viewMode.value === 'play' && currentLevelNum.value === lv) return
+    enterLevel(lv, false)
   } else {
+    if (viewMode.value === 'select') return
     goBackToLevels(false)
   }
 }
 
-function startLevel(num) {
+function startLevel(num, forceFresh = false) {
   currentLevelNum.value = Math.max(1, Math.min(TOTAL_LEVELS, num))
   lastAttemptedLevel.value = currentLevelNum.value
+  if (viewMode.value === 'play') {
+    const targetHash = `#/level/${currentLevelNum.value}`
+    if (window.location.hash !== targetHash) window.location.hash = targetHash
+  }
   saveProgressData({
     totalLevels: TOTAL_LEVELS,
     lastAttemptedLevel: lastAttemptedLevel.value,
@@ -326,8 +331,22 @@ function startLevel(num) {
     grid[obs.r][obs.c] = 'OBS'
   }
   boardGrid.value = grid
-  hintsLeft.value = 2
-  selectedPieceId.value = levelData.value.pieces[0]?.id ?? null
+
+  const savedLayout = !forceFresh ? levelStatusMap.value?.[String(currentLevelNum.value)]?.layout : null
+  if (Array.isArray(savedLayout)) {
+    for (const item of savedLayout) {
+      const piece = levelData.value.pieces.find((p) => p.id === item.id)
+      if (piece) {
+        piece.w = item.w
+        piece.h = item.h
+        placeRectOnBoard(piece, item.r, item.c)
+      }
+    }
+  }
+
+  hintsLeft.value = 8
+  const firstUnplaced = levelData.value.pieces.find((p) => !p.placed)
+  selectedPieceId.value = firstUnplaced ? firstUnplaced.id : null
   winVisible.value = false
   nextTick(() => {
     resizeAll()
@@ -409,13 +428,23 @@ function checkWin() {
     if (!clearedLevels.value.includes(currentLevelNum.value)) {
       clearedLevels.value = [...clearedLevels.value, currentLevelNum.value]
     }
-    levelStatusMap.value[String(currentLevelNum.value)] = { cleared: true }
+    levelStatusMap.value[String(currentLevelNum.value)] = {
+      cleared: true,
+      layout: levelData.value.pieces.map((p) => ({
+        id: p.id,
+        r: p.boardR,
+        c: p.boardC,
+        w: p.w,
+        h: p.h,
+        color: p.color.fill
+      }))
+    }
     saveProgressData({
       totalLevels: TOTAL_LEVELS,
       lastAttemptedLevel: lastAttemptedLevel.value,
       clearedLevels: clearedLevels.value,
       levelStatus: levelStatusMap.value
-    })
+    }, true)
     playTone(523, 0.12, 'sine', 659)
     setTimeout(() => playTone(659, 0.16, 'sine', 880), 110)
     setTimeout(() => {
@@ -427,7 +456,7 @@ function checkWin() {
 function getBoardMetrics() {
   const rect = boardWrapRef.value.getBoundingClientRect()
   const size = Math.max(200, Math.floor(rect.width))
-  const pad = 6
+  const pad = 0
   const inner = size - pad * 2
   const cell = inner / GRID_SIZE
   return { size, pad, inner, cell }
@@ -502,8 +531,8 @@ function drawBoard() {
   ctx.fillRect(0, 0, size, size)
 
   ctx.save()
-  ctx.strokeStyle = activeTheme.value.boardGridLine
-  ctx.lineWidth = 1
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)'
+  ctx.lineWidth = 1.5
   ctx.setLineDash([4, 4])
   for (let i = 1; i < GRID_SIZE; i++) {
     const p = pad + i * cell
@@ -516,6 +545,8 @@ function drawBoard() {
     ctx.lineTo(pad + inner, p)
     ctx.stroke()
   }
+  drawRoundedRect(ctx, 0.75, 0.75, size - 1.5, size - 1.5, 9.5)
+  ctx.stroke()
   ctx.restore()
 
   for (const obs of levelData.value.obstacles) {
@@ -569,14 +600,12 @@ function renderThumbs() {
 
     if (drag && drag.isDragging && drag.piece.id === piece.id) continue
 
-    const padX = 8
+    const padX = 6
     const topPad = 18
-    const bottomPad = 6
+    const bottomPad = 4
     const availW = Math.max(24, cssW - padX * 2)
     const availH = Math.max(24, cssH - topPad - bottomPad)
-    const denomW = Math.max(piece.w, 2.6)
-    const denomH = Math.max(piece.h, 2.6)
-    const unit = Math.min(availW / denomW, availH / denomH)
+    const unit = Math.min(availW, availH) / 5
     const pw = piece.w * unit
     const ph = piece.h * unit
     const ox = (cssW - pw) / 2
@@ -616,8 +645,10 @@ function renderDragOverlay() {
   overlay.style.transform = `translate3d(${left}px, ${top}px, 0)`
 
   const boardRect = boardCanvasRef.value.getBoundingClientRect()
-  const hoverC = Math.round((left - (boardRect.left + pad)) / cell)
-  const hoverR = Math.round((top - (boardRect.top + pad)) / cell)
+  const scaleX = boardRect.width / (pad * 2 + cell * GRID_SIZE)
+  const scaleY = boardRect.height / (pad * 2 + cell * GRID_SIZE)
+  const hoverC = Math.round((left - (boardRect.left + pad * scaleX)) / (cell * scaleX))
+  const hoverR = Math.round((top - (boardRect.top + pad * scaleY)) / (cell * scaleY))
 
   if (hoverC >= -1 && hoverC <= GRID_SIZE && hoverR >= -1 && hoverR <= GRID_SIZE) {
     drag.hoverR = hoverR
@@ -711,6 +742,7 @@ function onBoardPointerDown(e) {
   drag = {
     piece,
     fromBoard: true,
+    movedAway: false,
     origR,
     origC,
     pointerId: e.pointerId,
@@ -733,7 +765,9 @@ function onWindowPointerMove(e) {
   drag.curX = e.clientX
   drag.curY = e.clientY
   const dist = Math.hypot(drag.curX - drag.startX, drag.curY - drag.startY)
-  if (!drag.isDragging && dist > 6) {
+  const thresh = drag.fromBoard ? 12 : 6
+  if (drag.fromBoard && dist > 18) drag.movedAway = true
+  if (!drag.isDragging && dist > thresh) {
     drag.isDragging = true
     playTone(320, 0.05, 'triangle', 420)
     renderThumbs()
@@ -796,7 +830,8 @@ function onWindowPointerUp(e) {
   drag = null
   if (dragOverlayRef.value) dragOverlayRef.value.style.display = 'none'
 
-  if (!active.isDragging) {
+  const upDist = Math.hypot(active.curX - active.startX, active.curY - active.startY)
+  if (!active.isDragging || (active.fromBoard && !active.movedAway && upDist < 18)) {
     if (!active.fromBoard) {
       rotatePiece(active.piece)
     } else {
@@ -868,8 +903,7 @@ onBeforeUnmount(() => {
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 .game-shell {
-  width: 100%;
-  max-width: 440px;
+  width: min(100%, max(300px, min(440px, 48dvh)));
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -877,22 +911,28 @@ onBeforeUnmount(() => {
 }
 .control-bar {
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+.top-action-row {
+  display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  width: 100%;
 }
 .level-pill {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
+  gap: 6px;
   background: var(--pill-bg);
   color: var(--pill-text);
   padding: 4px 6px;
   border-radius: 12px;
-  flex: 1;
-  min-width: 210px;
+  width: 100%;
+  box-sizing: border-box;
 }
 .level-pill :deep(.el-button + .el-button) {
   margin-left: 0;
@@ -903,7 +943,8 @@ onBeforeUnmount(() => {
   padding: 0 4px;
   white-space: nowrap;
 }
-.action-btns {
+.progress-plain-text { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; opacity: 0.85; padding: 0 4px; }
+.action-btns { align-items: center;
   display: flex;
   gap: 4px;
 }
@@ -912,18 +953,15 @@ onBeforeUnmount(() => {
 }
 .board-frame {
   width: 100%;
-  border-radius: 16px;
-  padding: 8px;
-  background: var(--board-frame-bg);
-  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.2);
 }
 .level-title-wrap { display: inline-flex; align-items: center; gap: 6px; }
 .cleared-circle { width: 16px; height: 16px; border-radius: 9999px; background: #10b981; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 800; }
 .board-cleared-badge { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 9999px; background: rgba(16,185,129,0.92); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; pointer-events: none; }
-.board-wrap { position: relative;
+.board-wrap {
+  position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
-  border-radius: 8px;
+  border-radius: 10px;
   overflow: hidden;
   background: var(--board-bg);
 }

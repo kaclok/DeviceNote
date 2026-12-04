@@ -2,7 +2,7 @@
   "i18n": {
     "CN": {
       "nextLevelBtn": "下一关",
-      "backToLevels": "← 返回关卡预览",
+      "backToLevels": "返回",
       "prev": "◀ 上关",
       "next": "下关 ▶",
       "levelPrefix": "关卡",
@@ -20,16 +20,18 @@
       "progressData": "进度数据 (data.json)",
       "exportData": "导出 data.json",
       "winTitle": "🎉 关卡完成！",
-      "winDesc": "所有方块已完美填入 8×8 棋盘",
-      "replay": "重玩本关",
+      "replay": "重玩",
       "nextBtn": "下一关 ▶",
       "statsTitle": "棋盘填充与通关统计",
       "clearedLabel": "已通关数",
-      "filledLabel": "当前已填格数"
+      "filledLabel": "当前已填格数",
+      "easy": "简单",
+      "medium": "中等",
+      "hard": "困难"
     },
     "EN": {
       "nextLevelBtn": "Next Level",
-      "backToLevels": "← Levels",
+      "backToLevels": "Back",
       "prev": "◀ Prev",
       "next": "Next ▶",
       "levelPrefix": "Level",
@@ -47,12 +49,14 @@
       "progressData": "Progress (data.json)",
       "exportData": "Export data.json",
       "winTitle": "🎉 Level Complete!",
-      "winDesc": "All blocks fit cleanly on the 8×8 board",
       "replay": "Replay",
       "nextBtn": "Next ▶",
       "statsTitle": "Board & Progress Stats",
       "clearedLabel": "Cleared Levels",
-      "filledLabel": "Filled Cells"
+      "filledLabel": "Filled Cells",
+      "easy": "Easy",
+      "medium": "Medium",
+      "hard": "Hard"
     }
   },
   "themes": {

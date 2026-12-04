@@ -37,12 +37,11 @@ export function getLevel(levelNum) {
 
   const pieces = raw.s.map(([id, solR, solC, solW, solH], i) => {
     const spec = FIXED_PLAYABLE_SPECS[i]
-    const flip = ((raw.l + i) % 2 === 1) && solW !== solH
     return {
       id,
       baseLabel: `${spec.w}×${spec.h}`,
-      w: flip ? solH : solW,
-      h: flip ? solW : solH,
+      w: spec.w,
+      h: spec.h,
       solR,
       solC,
       solW,

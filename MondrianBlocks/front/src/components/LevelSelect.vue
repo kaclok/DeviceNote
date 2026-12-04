@@ -7,51 +7,23 @@
       </el-button>
 
       <div class="topbar-actions">
-        <el-button size="small" type="info" @click="$emit('open-stats')">
-          {{ progressText }}
-        </el-button>
+        <span class="progress-plain-text">{{ progressText }}</span>
         <el-button size="small" type="info" @click="$emit('open-settings')">
-          ⚙️ {{ lang === 'CN' ? '设置' : 'Settings' }}
+          {{ t.settings }}
         </el-button>
       </div>
     </header>
 
-    <!-- Range / Color Filter Bar -->
-    <div class="filter-bar">
-      <el-button
-        size="small"
-        :type="filterMode === 'all' ? 'primary' : 'default'"
-        @click="setFilter('all')"
-      >
-        1 - 1000
-      </el-button>
-      <el-button
-        size="small"
-        :plain="filterMode !== 'easy'"
-        color="#10b981"
-        @click="setFilter('easy')"
-      >
-        1 - 200
-      </el-button>
-      <el-button
-        size="small"
-        :plain="filterMode !== 'medium'"
-        color="#f59e0b"
-        @click="setFilter('medium')"
-      >
-        201 - 600
-      </el-button>
-      <el-button
-        size="small"
-        :plain="filterMode !== 'hard'"
-        color="#ef4444"
-        @click="setFilter('hard')"
-      >
-        601 - 1000
-      </el-button>
+    <!-- 3 Difficulty Radio Buttons (Jump to corresponding page in full 1-1000 list) -->
+    <div class="radio-bar">
+      <el-radio-group :model-value="activeDiff" size="small" class="diff-radio-group" @change="jumpToDiff">
+        <el-radio value="easy" class="diff-radio diff-easy">{{ t.easy }}</el-radio>
+        <el-radio value="medium" class="diff-radio diff-medium">{{ t.medium }}</el-radio>
+        <el-radio value="hard" class="diff-radio diff-hard">{{ t.hard }}</el-radio>
+      </el-radio-group>
     </div>
 
-    <!-- Level Preview Cards Grid -->
+    <!-- Level Preview Cards Grid (All 1000 levels paginated) -->
     <div class="level-grid">
       <button
         v-for="lv in pagedLevels"
@@ -68,6 +40,18 @@
         </div>
 
         <div class="mini-board">
+          <div
+            v-for="(blk, bIdx) in (levelStatus?.[String(lv.l)]?.layout || [])"
+            :key="'b-' + bIdx"
+            class="mini-obs"
+            :style="{
+              left: `${(blk.c / 8) * 100}%`,
+              top: `${(blk.r / 8) * 100}%`,
+              width: `${(blk.w / 8) * 100}%`,
+              height: `${(blk.h / 8) * 100}%`,
+              background: blk.color
+            }"
+          />
           <div
             v-for="(obs, idx) in lv.o"
             :key="idx"
@@ -88,9 +72,9 @@
       <el-pagination
         v-model:current-page="page"
         :page-size="pageSize"
-        :total="filteredLevels.length"
+        :total="totalPages * pageSize"
         layout="prev, pager, next"
-        small
+        size="small"
         background
       />
     </div>
@@ -106,15 +90,21 @@ const props = defineProps({
   t: Object,
   currentLevel: Number,
   lastAttemptedLevel: Number,
-  clearedLevels: Array
+  clearedLevels: Array,
+  levelStatus: Object
 })
 
 defineEmits(['select-level', 'open-settings', 'open-stats'])
 
-const filterMode = ref('all')
-const page = ref(Math.ceil((props.currentLevel || 1) / 16))
 const pageSize = 16
-
+const pages = []
+for (const diffKey of ['easy', 'medium', 'hard']) {
+  const group = ALL_LEVELS.filter((lv) => lv.d === diffKey)
+  for (let i = 0; i < group.length; i += pageSize) {
+    pages.push(group.slice(i, i + pageSize))
+  }
+}
+const totalPages = pages.length
 const clearedSet = computed(() => new Set(props.clearedLevels || []))
 const progressText = computed(() => `${clearedSet.value.size}/${TOTAL_LEVELS}`)
 
@@ -131,21 +121,22 @@ const continueTarget = computed(() => {
   return 1
 })
 
+const initLv = continueTarget.value
+const foundPageIdx = pages.findIndex((p) => p.some((lv) => lv.l === initLv))
+const page = ref(foundPageIdx >= 0 ? foundPageIdx + 1 : 1)
+
 const continueLabel = computed(() => props.t.nextLevelBtn)
 
-const filteredLevels = computed(() => {
-  if (filterMode.value === 'all') return ALL_LEVELS
-  return ALL_LEVELS.filter((lv) => lv.d === filterMode.value)
-})
-
 const pagedLevels = computed(() => {
-  const start = (page.value - 1) * pageSize
-  return filteredLevels.value.slice(start, start + pageSize)
+  const safePage = Math.min(Math.max(1, page.value), totalPages)
+  return pages[safePage - 1] || []
 })
 
-function setFilter(mode) {
-  filterMode.value = mode
-  page.value = 1
+const activeDiff = computed(() => pagedLevels.value[0]?.d || 'easy')
+
+function jumpToDiff(diff) {
+  const idx = pages.findIndex((p) => p[0]?.d === diff)
+  page.value = idx >= 0 ? idx + 1 : 1
 }
 </script>
 
@@ -165,16 +156,32 @@ function setFilter(mode) {
 }
 .topbar-actions {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
 }
-.filter-bar {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
+.progress-plain-text {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
 }
-.filter-bar :deep(.el-button + .el-button) {
-  margin-left: 0;
+.radio-bar {
+  width: 100%;
 }
+.diff-radio-group {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 14px;
+  padding: 2px 2px;
+}
+.diff-radio {
+  margin-right: 0 !important;
+  height: 24px !important;
+}
+.diff-easy { --el-color-primary: #10b981; }
+.diff-medium { --el-color-primary: #f59e0b; }
+.diff-hard { --el-color-primary: #ef4444; }
 .level-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -182,9 +189,8 @@ function setFilter(mode) {
 }
 .level-card {
   border-radius: 12px;
-  border: 2px solid rgba(148, 163, 184, 0.35);
+  border: 2px solid var(--card-border);
   background: var(--card-bg);
-  border-color: var(--card-border);
   padding: 6px;
   display: flex;
   flex-direction: column;
@@ -200,7 +206,6 @@ function setFilter(mode) {
   border-color: #3b82f6;
   box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25);
 }
-
 .card-top {
   display: flex;
   justify-content: space-between;
@@ -211,11 +216,17 @@ function setFilter(mode) {
   font-size: 11px;
   font-weight: 800;
 }
-.cleared-badge { width: 16px; height: 16px; border-radius: 9999px; background: #10b981; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 800; }
-.cleared-mark {
-  font-size: 11px;
+.cleared-badge {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #10b981;
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
   font-weight: 800;
-  color: #10b981;
 }
 .mini-board {
   position: relative;

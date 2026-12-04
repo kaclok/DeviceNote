@@ -3,42 +3,44 @@ import defaultData from '../data/data.json'
 const STORAGE_DATA_KEY = 'mondrian_blocks_data_json_v1'
 
 export function loadProgressData() {
+  const baseCleared = Array.isArray(defaultData.clearedLevels) ? defaultData.clearedLevels : []
+  const baseStatus = defaultData.levelStatus && typeof defaultData.levelStatus === 'object' ? defaultData.levelStatus : {}
   try {
     const raw = localStorage.getItem(STORAGE_DATA_KEY)
     if (raw) {
       const parsed = JSON.parse(raw)
+      const localCleared = Array.isArray(parsed.clearedLevels) ? parsed.clearedLevels : []
+      const mergedCleared = Array.from(new Set([...baseCleared, ...localCleared])).sort((a, b) => a - b)
+      const mergedStatus = { ...baseStatus, ...(parsed.levelStatus || {}) }
       return {
         totalLevels: parsed.totalLevels || defaultData.totalLevels || 1000,
-        completedCount: Array.isArray(parsed.clearedLevels) ? parsed.clearedLevels.length : 0,
-        completedPercentage: parsed.completedPercentage || '0.0%',
-        lastAttemptedLevel: parsed.lastAttemptedLevel ?? null,
-        clearedLevels: Array.isArray(parsed.clearedLevels) ? parsed.clearedLevels : [],
-        levelStatus: parsed.levelStatus && typeof parsed.levelStatus === 'object' ? parsed.levelStatus : {}
+        completedCount: mergedCleared.length,
+        lastAttemptedLevel: parsed.lastAttemptedLevel ?? defaultData.lastAttemptedLevel ?? null,
+        clearedLevels: mergedCleared,
+        levelStatus: mergedStatus
       }
     }
   } catch {}
   return {
     totalLevels: defaultData.totalLevels || 1000,
-    completedCount: defaultData.completedCount || 0,
-    completedPercentage: defaultData.completedPercentage || '0.0%',
+    completedCount: baseCleared.length,
     lastAttemptedLevel: defaultData.lastAttemptedLevel ?? null,
-    clearedLevels: Array.isArray(defaultData.clearedLevels) ? [...defaultData.clearedLevels] : [],
-    levelStatus: defaultData.levelStatus ? { ...defaultData.levelStatus } : {}
+    clearedLevels: [...baseCleared],
+    levelStatus: { ...baseStatus }
   }
 }
 
-export function saveProgressData(data) {
+export function saveProgressData(data, syncDisk = false) {
   const cleared = Array.from(new Set(data.clearedLevels || [])).sort((a, b) => a - b)
   const total = data.totalLevels || 1000
-  const pct = ((cleared.length / total) * 100).toFixed(1) + '%'
   const levelStatus = { ...(data.levelStatus || {}) }
   for (const lv of cleared) {
-    levelStatus[String(lv)] = { cleared: true }
+    const prev = levelStatus[String(lv)] || {}
+    levelStatus[String(lv)] = { ...prev, cleared: true }
   }
   const payload = {
     totalLevels: total,
     completedCount: cleared.length,
-    completedPercentage: pct,
     lastAttemptedLevel: data.lastAttemptedLevel ?? null,
     clearedLevels: cleared,
     levelStatus
@@ -46,6 +48,15 @@ export function saveProgressData(data) {
   try {
     localStorage.setItem(STORAGE_DATA_KEY, JSON.stringify(payload))
   } catch {}
+  if (syncDisk) {
+    try {
+      fetch('/api/save-data', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }).catch(() => {})
+    } catch {}
+  }
   return payload
 }
 
