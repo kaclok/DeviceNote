@@ -3,7 +3,7 @@
     <!-- Top Toolbar -->
     <header class="select-topbar">
       <el-button size="small" type="primary" @click="$emit('select-level', continueTarget)">
-        {{ continueLabel }}
+        {{ t.nextLevelBtn }}
       </el-button>
 
       <div class="topbar-actions">
@@ -14,22 +14,22 @@
       </div>
     </header>
 
-    <!-- 3 Difficulty Radio Buttons (Jump to corresponding page in full 1-1000 list) -->
+    <!-- 3 Difficulty Radio Buttons (Jump to corresponding page in full 1-2000 list) -->
     <div class="radio-bar">
       <el-radio-group :model-value="activeDiff" size="small" class="diff-radio-group" @change="jumpToDiff">
-        <el-radio value="easy" class="diff-radio diff-easy">{{ t.easy }}</el-radio>
-        <el-radio value="medium" class="diff-radio diff-medium">{{ t.medium }}</el-radio>
-        <el-radio value="hard" class="diff-radio diff-hard">{{ t.hard }}</el-radio>
+        <el-radio value="easy" class="diff-easy">{{ t.easy }}</el-radio>
+        <el-radio value="medium" class="diff-medium">{{ t.medium }}</el-radio>
+        <el-radio value="hard" class="diff-hard">{{ t.hard }}</el-radio>
       </el-radio-group>
     </div>
 
-    <!-- Level Preview Cards Grid (All 1000 levels paginated) -->
+    <!-- Level Preview Cards Grid (All 2000 levels paginated) -->
     <div class="level-grid">
       <button
         v-for="lv in pagedLevels"
         :key="lv.l"
         type="button"
-        :class="['level-card', { 'is-current': lv.l === currentLevel, 'is-cleared': clearedSet.has(lv.l) }]"
+        :class="['level-card', { 'is-current': lv.l === currentLevel }]"
         @click="$emit('select-level', lv.l)"
       >
         <div class="card-top">
@@ -71,8 +71,8 @@
     <div class="pager-wrap">
       <el-pagination
         v-model:current-page="page"
-        :page-size="pageSize"
-        :total="totalPages * pageSize"
+        :page-size="LEVEL_PAGE_SIZE"
+        :total="TOTAL_LEVEL_PAGES * LEVEL_PAGE_SIZE"
         layout="prev, pager, next"
         size="small"
         background
@@ -83,60 +83,50 @@
 
 <script setup>
 import { ref, computed } from 'vue'
-import { ALL_LEVELS, TOTAL_LEVELS, getDifficultyColor } from '../utils/levelGenerator'
+import {
+  LEVEL_PAGES,
+  LEVEL_PAGE_SIZE,
+  TOTAL_LEVEL_PAGES,
+  DIFF_START_PAGE,
+  TOTAL_LEVELS,
+  getLevelPage,
+  getDifficultyColor
+} from '../utils/levelGenerator'
 
 const props = defineProps({
-  lang: String,
   t: Object,
   currentLevel: Number,
   lastAttemptedLevel: Number,
-  clearedLevels: Array,
+  clearedSet: Set,
   levelStatus: Object
 })
 
-defineEmits(['select-level', 'open-settings', 'open-stats'])
+defineEmits(['select-level', 'open-settings'])
 
-const pageSize = 16
-const pages = []
-for (const diffKey of ['easy', 'medium', 'hard']) {
-  const group = ALL_LEVELS.filter((lv) => lv.d === diffKey)
-  for (let i = 0; i < group.length; i += pageSize) {
-    pages.push(group.slice(i, i + pageSize))
-  }
-}
-const totalPages = pages.length
-const clearedSet = computed(() => new Set(props.clearedLevels || []))
-const progressText = computed(() => `${clearedSet.value.size}/${TOTAL_LEVELS}`)
-
-const isResume = computed(
-  () => props.lastAttemptedLevel != null && !clearedSet.value.has(props.lastAttemptedLevel)
-)
+const progressText = computed(() => `${props.clearedSet.size}/${TOTAL_LEVELS}`)
 
 const continueTarget = computed(() => {
-  if (isResume.value) return props.lastAttemptedLevel
-  if (clearedSet.value.size > 0) {
-    const maxCleared = Math.max(...clearedSet.value)
+  if (props.lastAttemptedLevel != null && !props.clearedSet.has(props.lastAttemptedLevel)) {
+    return props.lastAttemptedLevel
+  }
+  if (props.clearedSet.size > 0) {
+    const maxCleared = Math.max(...props.clearedSet)
     return Math.min(TOTAL_LEVELS, maxCleared + 1)
   }
   return 1
 })
 
-const initLv = continueTarget.value
-const foundPageIdx = pages.findIndex((p) => p.some((lv) => lv.l === initLv))
-const page = ref(foundPageIdx >= 0 ? foundPageIdx + 1 : 1)
-
-const continueLabel = computed(() => props.t.nextLevelBtn)
+const page = ref(getLevelPage(continueTarget.value))
 
 const pagedLevels = computed(() => {
-  const safePage = Math.min(Math.max(1, page.value), totalPages)
-  return pages[safePage - 1] || []
+  const safePage = Math.min(Math.max(1, page.value), TOTAL_LEVEL_PAGES)
+  return LEVEL_PAGES[safePage - 1] || []
 })
 
 const activeDiff = computed(() => pagedLevels.value[0]?.d || 'easy')
 
 function jumpToDiff(diff) {
-  const idx = pages.findIndex((p) => p[0]?.d === diff)
-  page.value = idx >= 0 ? idx + 1 : 1
+  page.value = DIFF_START_PAGE[diff] || 1
 }
 </script>
 
@@ -175,9 +165,9 @@ function jumpToDiff(diff) {
   gap: 14px;
   padding: 2px 2px;
 }
-.diff-radio {
-  margin-right: 0 !important;
-  height: 24px !important;
+.diff-radio-group :deep(.el-radio) {
+  margin-right: 0;
+  height: 24px;
 }
 .diff-easy { --el-color-primary: #10b981; }
 .diff-medium { --el-color-primary: #f59e0b; }

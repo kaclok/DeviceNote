@@ -3,6 +3,31 @@ import levelsData from '../data/levels.json'
 export const GRID_SIZE = 8
 export const TOTAL_LEVELS = levelsData.length
 export const ALL_LEVELS = levelsData
+export const LEVEL_PAGE_SIZE = 16
+
+const DIFF_KEYS = ['easy', 'medium', 'hard']
+export const LEVEL_PAGES = []
+export const DIFF_START_PAGE = {}
+const LEVEL_TO_PAGE = new Map()
+
+for (const diffKey of DIFF_KEYS) {
+  DIFF_START_PAGE[diffKey] = LEVEL_PAGES.length + 1
+  const group = ALL_LEVELS.filter((lv) => lv.d === diffKey)
+  for (let i = 0; i < group.length; i += LEVEL_PAGE_SIZE) {
+    const slice = group.slice(i, i + LEVEL_PAGE_SIZE)
+    const pageNum = LEVEL_PAGES.length + 1
+    LEVEL_PAGES.push(slice)
+    for (const lv of slice) {
+      LEVEL_TO_PAGE.set(lv.l, pageNum)
+    }
+  }
+}
+
+export const TOTAL_LEVEL_PAGES = LEVEL_PAGES.length
+
+export function getLevelPage(levelNum) {
+  return LEVEL_TO_PAGE.get(levelNum) || 1
+}
 
 // 固定 8 个可玩方块，严格按 1×4, 1×5, 2×2, 2×3, 2×4, 2×5, 3×3, 3×4 排序
 export const FIXED_PLAYABLE_SPECS = [
@@ -26,14 +51,7 @@ export function getLevel(levelNum) {
   const idx = Math.max(0, Math.min(TOTAL_LEVELS - 1, levelNum - 1))
   const raw = levelsData[idx]
 
-  const obstacles = []
-  for (const [r, c, w, h] of raw.o) {
-    for (let dr = 0; dr < h; dr++) {
-      for (let dc = 0; dc < w; dc++) {
-        obstacles.push({ r: r + dr, c: c + dc })
-      }
-    }
-  }
+  const obstacles = raw.o.map(([r, c, w, h]) => ({ r, c, w, h }))
 
   const pieces = raw.s.map(([id, solR, solC, solW, solH], i) => {
     const spec = FIXED_PLAYABLE_SPECS[i]

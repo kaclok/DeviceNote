@@ -13,7 +13,7 @@ export function loadProgressData() {
       const mergedCleared = Array.from(new Set([...baseCleared, ...localCleared])).sort((a, b) => a - b)
       const mergedStatus = { ...baseStatus, ...(parsed.levelStatus || {}) }
       return {
-        totalLevels: parsed.totalLevels || defaultData.totalLevels || 1000,
+        totalLevels: defaultData.totalLevels || parsed.totalLevels || 2000,
         completedCount: mergedCleared.length,
         lastAttemptedLevel: parsed.lastAttemptedLevel ?? defaultData.lastAttemptedLevel ?? null,
         clearedLevels: mergedCleared,
@@ -22,7 +22,7 @@ export function loadProgressData() {
     }
   } catch {}
   return {
-    totalLevels: defaultData.totalLevels || 1000,
+    totalLevels: defaultData.totalLevels || 2000,
     completedCount: baseCleared.length,
     lastAttemptedLevel: defaultData.lastAttemptedLevel ?? null,
     clearedLevels: [...baseCleared],
@@ -32,7 +32,7 @@ export function loadProgressData() {
 
 export function saveProgressData(data, syncDisk = false) {
   const cleared = Array.from(new Set(data.clearedLevels || [])).sort((a, b) => a - b)
-  const total = data.totalLevels || 1000
+  const total = data.totalLevels || 2000
   const levelStatus = { ...(data.levelStatus || {}) }
   for (const lv of cleared) {
     const prev = levelStatus[String(lv)] || {}
@@ -51,8 +51,8 @@ export function saveProgressData(data, syncDisk = false) {
   if (syncDisk) {
     try {
       fetch('/api/save-data', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       }).catch(() => {})
     } catch {}
