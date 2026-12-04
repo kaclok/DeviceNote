@@ -49,7 +49,7 @@
               top: `${(blk.r / 8) * 100}%`,
               width: `${(blk.w / 8) * 100}%`,
               height: `${(blk.h / 8) * 100}%`,
-              background: blk.color
+              background: getPieceColor(blk.id)
             }"
           />
           <div
@@ -90,7 +90,8 @@ import {
   DIFF_START_PAGE,
   TOTAL_LEVELS,
   getLevelPage,
-  getDifficultyColor
+  getDifficultyColor,
+  getPieceColor
 } from '../utils/levelGenerator'
 
 const props = defineProps({

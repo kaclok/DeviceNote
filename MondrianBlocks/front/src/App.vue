@@ -40,7 +40,7 @@
                     <el-button
                         size="small"
                         type="success"
-                        :disabled="currentLevelNum <= 1"
+                        :disabled="isFirstInDiff"
                         @click="startLevel(currentLevelNum - 1)"
                     >
                         {{ t.prev }}
@@ -54,7 +54,7 @@
                     <el-button
                         size="small"
                         type="info"
-                        :disabled="currentLevelNum >= totalLevels"
+                        :disabled="isLastInDiff"
                         @click="startLevel(currentLevelNum + 1)"
                     >
                         {{ t.next }}
@@ -137,6 +137,7 @@ import {ref, computed, onMounted, onBeforeUnmount, nextTick} from 'vue'
 import {
     GRID_SIZE,
     TOTAL_LEVELS,
+    DIFF_BOUNDS,
     getLevel,
     getDifficultyColor,
     playTone
@@ -241,6 +242,12 @@ const themeVars = computed(() => ({
 }))
 const clearedSet = computed(() => new Set(clearedLevels.value))
 const diffColor = computed(() => getDifficultyColor(levelData.value.diff))
+const isFirstInDiff = computed(
+    () => currentLevelNum.value <= (DIFF_BOUNDS[levelData.value.diff]?.first ?? 1)
+)
+const isLastInDiff = computed(
+    () => currentLevelNum.value >= (DIFF_BOUNDS[levelData.value.diff]?.last ?? TOTAL_LEVELS)
+)
 const isCurrentCleared = computed(() => clearedSet.value.has(currentLevelNum.value))
 const progressText = computed(() => `${clearedSet.value.size}/${TOTAL_LEVELS}`)
 const allPlaced = computed(() => levelData.value.pieces.every((p) => p.placed))
@@ -465,8 +472,7 @@ function checkWin() {
             r: p.boardR,
             c: p.boardC,
             w: p.w,
-            h: p.h,
-            color: p.color.fill
+            h: p.h
         }))
     }
     persistProgress(true)

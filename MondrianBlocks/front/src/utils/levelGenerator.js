@@ -1,4 +1,5 @@
 import levelsData from '../data/levels.json'
+import gdConfig from '../data/gd.json'
 
 export const GRID_SIZE = 8
 export const TOTAL_LEVELS = levelsData.length
@@ -8,11 +9,15 @@ export const LEVEL_PAGE_SIZE = 16
 const DIFF_KEYS = ['easy', 'medium', 'hard']
 export const LEVEL_PAGES = []
 export const DIFF_START_PAGE = {}
+export const DIFF_BOUNDS = {}
 const LEVEL_TO_PAGE = new Map()
 
 for (const diffKey of DIFF_KEYS) {
   DIFF_START_PAGE[diffKey] = LEVEL_PAGES.length + 1
   const group = ALL_LEVELS.filter((lv) => lv.d === diffKey)
+  if (group.length > 0) {
+    DIFF_BOUNDS[diffKey] = { first: group[0].l, last: group[group.length - 1].l }
+  }
   for (let i = 0; i < group.length; i += LEVEL_PAGE_SIZE) {
     const slice = group.slice(i, i + LEVEL_PAGE_SIZE)
     const pageNum = LEVEL_PAGES.length + 1
@@ -29,17 +34,27 @@ export function getLevelPage(levelNum) {
   return LEVEL_TO_PAGE.get(levelNum) || 1
 }
 
+const PIECE_BORDER_COLOR = '#1a1a1a'
+
+export function getPieceColor(pieceId) {
+  return gdConfig.pieceColors?.[String(pieceId)] || '#3b82f6'
+}
+
 // 固定 8 个可玩方块，严格按 1×4, 1×5, 2×2, 2×3, 2×4, 2×5, 3×3, 3×4 排序
 export const FIXED_PLAYABLE_SPECS = [
-  { w: 1, h: 4, color: { fill: '#e67e22', border: '#1a1a1a' } },
-  { w: 1, h: 5, color: { fill: '#10b981', border: '#1a1a1a' } },
-  { w: 2, h: 2, color: { fill: '#f472b6', border: '#1a1a1a' } },
-  { w: 2, h: 3, color: { fill: '#ef4444', border: '#1a1a1a' } },
-  { w: 2, h: 4, color: { fill: '#8b5cf6', border: '#1a1a1a' } },
-  { w: 2, h: 5, color: { fill: '#facc15', border: '#1a1a1a' } },
-  { w: 3, h: 3, color: { fill: '#22c55e', border: '#1a1a1a' } },
-  { w: 3, h: 4, color: { fill: '#3b82f6', border: '#1a1a1a' } }
-]
+  [1, 4],
+  [1, 5],
+  [2, 2],
+  [2, 3],
+  [2, 4],
+  [2, 5],
+  [3, 3],
+  [3, 4]
+].map(([w, h], idx) => ({
+  w,
+  h,
+  color: { fill: getPieceColor(idx + 1), border: PIECE_BORDER_COLOR }
+}))
 
 export function getDifficultyColor(diff) {
   if (diff === 'easy') return '#10b981' // 绿色
