@@ -72,3 +72,5 @@ backend/lp-jtlj/.logs/log.txt
 /.logs/log.txt
 /.logs
 /ft-checnote/.tmp-verify-pm
+/MondrianBlocks/front/node_modules
+/MondrianBlocks/front/.idea
