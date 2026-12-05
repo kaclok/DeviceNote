@@ -73,6 +73,7 @@ function localStatePlugin() {
 }
 
 export default defineConfig({
+  base: '/watermeasure/',
   plugins: [vue(), localStatePlugin()],
   resolve: {
     alias: {

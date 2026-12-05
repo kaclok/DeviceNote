@@ -35,5 +35,6 @@ function saveDataPlugin() {
 }
 
 export default defineConfig({
+  base: '/modrianblocks/',
   plugins: [vue(), saveDataPlugin()]
 })
