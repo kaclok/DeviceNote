@@ -1,70 +1,61 @@
 <template>
-  <div class="app-shell">
+  <div style="padding: 12px; min-height: 100vh;">
     <LevelHub
-      v-if="view === 'hub'"
+      v-if="currentView === 'hub'"
       :levels="gameStore.levels"
-      :best-records="gameStore.bestRecords"
+      :records="gameStore.records"
       :initial-page="hubPage"
-      @select-level="openLevel"
+      @select-level="handleSelectLevel"
     />
     <WaterLabGame
       v-else
-      :level="currentLevel"
-      :has-next-level="hasNext"
-      @back="backToHub"
-      @level-cleared="onCleared"
-      @next-level="goNext"
+      :level="activeLevel"
+      :has-next-level="hasNextLevel"
+      @back="handleBack"
+      @level-cleared="handleCleared"
+      @next-level="handleNextLevel"
     />
   </div>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import LevelHub from './components/LevelHub.vue'
 import WaterLabGame from './components/WaterLabGame.vue'
 import { gameStore } from './store/gameStore'
 
-const view = ref('hub')
-const currentLevel = ref(gameStore.levels[0])
+const currentView = ref('hub')
+const activeLevel = ref(gameStore.levels[0])
 const hubPage = ref(1)
 
-const hasNext = computed(() => {
-  if (!currentLevel.value || !currentLevel.value.id) return false
-  return currentLevel.value.id < gameStore.levels.length
+onMounted(() => {
+  gameStore.loadLocalFileRecords()
 })
 
-function openLevel(lvl) {
-  currentLevel.value = lvl
-  view.value = 'game'
+const hasNextLevel = computed(() => activeLevel.value && activeLevel.value.id < gameStore.levels.length)
+
+function handleSelectLevel(lvl) {
+  activeLevel.value = lvl
+  currentView.value = 'game'
 }
 
-function backToHub() {
-  if (currentLevel.value && currentLevel.value.id) {
-    hubPage.value = Math.ceil(currentLevel.value.id / 10)
+function handleBack() {
+  if (activeLevel.value && activeLevel.value.id) {
+    hubPage.value = Math.ceil(activeLevel.value.id / 10)
   }
-  view.value = 'hub'
+  currentView.value = 'hub'
 }
 
-function onCleared(payload) {
-  gameStore.saveRecord(payload.levelId, payload.steps)
+function handleCleared({ levelId, steps }) {
+  gameStore.saveRecord(levelId, steps)
 }
 
-function goNext() {
-  const idx = gameStore.levels.findIndex((l) => l.id === currentLevel.value.id)
+function handleNextLevel() {
+  const idx = gameStore.levels.findIndex(item => item.id === activeLevel.value.id)
   if (idx >= 0 && idx + 1 < gameStore.levels.length) {
-    currentLevel.value = gameStore.levels[idx + 1]
+    activeLevel.value = gameStore.levels[idx + 1]
   } else {
-    backToHub()
+    handleBack()
   }
 }
 </script>
-
-<style scoped>
-.app-shell {
-  min-height: 100vh;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-</style>

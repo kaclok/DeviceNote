@@ -1,7 +1,3 @@
-export function gcd(a, b) {
-  return b === 0 ? a : gcd(b, a % b)
-}
-
 export function calcBfsParSteps(capA, capB, goal) {
   if (capA === goal || capB === goal) return 1
   const queue = [{ a: 0, b: 0, steps: 0 }]
@@ -31,7 +27,7 @@ export function calcBfsParSteps(capA, capB, goal) {
 export function findShortestMoves(startA, startB, capacityA, capacityB, goal) {
   if (startA === goal || startB === goal) return []
   const queue = [{ a: startA, b: startB, path: [] }]
-  const visited = new Set([`${startA},${startB}`])
+  const visited = new Set([startA + ',' + startB])
   while (queue.length > 0) {
     const { a, b, path } = queue.shift()
     const moves = [
@@ -43,7 +39,7 @@ export function findShortestMoves(startA, startB, capacityA, capacityB, goal) {
       { na: a + Math.min(b, capacityA - a), nb: b - Math.min(b, capacityA - a), action: ['B', 'A'] }
     ]
     for (const m of moves) {
-      const key = `${m.na},${m.nb}`
+      const key = m.na + ',' + m.nb
       if (!visited.has(key)) {
         const nextPath = [...path, m.action]
         if (m.na === goal || m.nb === goal) return nextPath

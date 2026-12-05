@@ -3,12 +3,10 @@
   --tube-rim: #d1d5db;
   --liquid-cyan: #38bdf8;
 }
-
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
 }
-
 body {
   margin: 0;
   font-family: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -27,3 +25,4 @@ body {
   user-select: none;
   -webkit-user-select: none;
 }
+.font-mono-math { font-family: 'JetBrains Mono', ui-monospace, monospace; }
