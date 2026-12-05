@@ -1,4 +1,25 @@
 {
-  "updatedAt": "",
-  "records": {}
+  "updatedAt": "2026-12-05T03:52:55.978Z",
+  "records": {
+    "1": {
+      "levelId": 1,
+      "cleared": true,
+      "steps": 6,
+      "bestSteps": 6,
+      "lastSteps": 6,
+      "clears": 1,
+      "firstClearedAt": "2026-12-05T03:24:27.605Z",
+      "clearedAt": "2026-12-05T03:24:27.605Z"
+    },
+    "10": {
+      "levelId": 10,
+      "cleared": true,
+      "bestSteps": 6,
+      "clearedAt": "2026-12-05T02:47:17.947Z"
+    }
+  },
+  "progress": {
+    "lastAttemptedId": 1,
+    "updatedAt": "2026-12-05T03:52:55.945Z"
+  }
 }

@@ -1,14 +1,24 @@
 import { createApp } from 'vue'
-import ElementPlus from 'element-plus'
-import 'element-plus/dist/index.css'
-import 'element-plus/theme-chalk/dark/css-vars.css'
-import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import App from './App.vue'
+import { router } from './router'
+import { appConfig, loadAppConfig } from './config/appConfig'
+import { initLang } from './i18n'
+import { gameStore } from './store/gameStore'
 import './assets/styles/global.css'
 
 const app = createApp(App)
-for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
-  app.component(key, component)
+app.use(router)
+
+/**
+ * 先读 gd.json → 初始化语言与关卡 → 再解析路由，
+ * 保证直接打开 #/level/3 这类深链时关卡数据已就绪。
+ */
+async function bootstrap() {
+  await loadAppConfig()
+  initLang()
+  gameStore.initLevels(appConfig.totalLevels)
+  await router.isReady()
+  app.mount('#app')
 }
-app.use(ElementPlus)
-app.mount('#app')
+
+bootstrap()

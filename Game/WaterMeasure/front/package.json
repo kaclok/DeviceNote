@@ -1,5 +1,5 @@
 {
-  "name": "water-puzzle-front",
+  "name": "water-measure",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -9,10 +9,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@element-plus/icons-vue": "^2.3.1",
-    "echarts": "^5.6.0",
-    "element-plus": "^2.9.0",
-    "vue": "^3.5.13"
+    "vue": "^3.5.13",
+    "vue-router": "^4.6.5"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.2.1",

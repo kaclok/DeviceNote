@@ -4,55 +4,83 @@ import { fileURLToPath, URL } from 'node:url'
 import fs from 'node:fs'
 import path from 'node:path'
 
-function localRecordPlugin() {
+/**
+ * 本地存档接口（dev 专用）：把 records（每关通关步数）与 progress（上次尝试的关卡）
+ * 落到 records/water_puzzle_records.json，方便直接查看/修改数据。
+ */
+function localStatePlugin() {
+  const stateFile = path.resolve(process.cwd(), 'records/water_puzzle_records.json')
+
+  function ensureFile() {
+    fs.mkdirSync(path.dirname(stateFile), { recursive: true })
+    if (!fs.existsSync(stateFile)) {
+      fs.writeFileSync(
+        stateFile,
+        JSON.stringify({ updatedAt: '', records: {}, progress: {} }, null, 2),
+        'utf-8'
+      )
+    }
+  }
+
+  function readState() {
+    ensureFile()
+    try {
+      return JSON.parse(fs.readFileSync(stateFile, 'utf-8'))
+    } catch (e) {
+      return { records: {}, progress: {} }
+    }
+  }
+
   return {
-    name: 'water-puzzle-local-records',
+    name: 'water-measure-local-state',
     configureServer(server) {
-      const recordDir = path.resolve(process.cwd(), 'records')
-      const recordFile = path.join(recordDir, 'water_puzzle_records.json')
-      if (!fs.existsSync(recordDir)) fs.mkdirSync(recordDir, { recursive: true })
-      if (!fs.existsSync(recordFile)) {
-        fs.writeFileSync(recordFile, JSON.stringify({ updatedAt: '', records: {} }, null, 2), 'utf-8')
-      }
+      ensureFile()
       server.middlewares.use('/api/records', (req, res) => {
         res.setHeader('Content-Type', 'application/json; charset=utf-8')
+
         if (req.method === 'GET') {
-          const content = fs.existsSync(recordFile) ? fs.readFileSync(recordFile, 'utf-8') : '{"records":{}}'
-          res.end(content)
+          res.end(JSON.stringify(readState()))
           return
         }
-        if (req.method === 'POST') {
-          let body = ''
-          req.on('data', chunk => { body += chunk })
-          req.on('end', () => {
-            try {
-              const parsed = JSON.parse(body || "{}")
-              const payload = { updatedAt: new Date().toISOString(), records: parsed.records || {} }
-              fs.writeFileSync(recordFile, JSON.stringify(payload, null, 2), 'utf-8')
-              res.end(JSON.stringify({ ok: true, ...payload }))
-            } catch (e) {
-              res.statusCode = 400
-              res.end(JSON.stringify({ ok: false, error: e.message }))
+
+        if (req.method !== 'POST') {
+          res.statusCode = 405
+          res.end(JSON.stringify({ ok: false }))
+          return
+        }
+
+        let body = ''
+        req.on('data', (chunk) => { body += chunk })
+        req.on('end', () => {
+          try {
+            const incoming = JSON.parse(body || '{}')
+            const prev = readState()
+            const next = {
+              updatedAt: new Date().toISOString(),
+              records: incoming.records ?? prev.records ?? {},
+              progress: incoming.progress ?? prev.progress ?? {}
             }
-          })
-          return
-        }
-        res.statusCode = 405
-        res.end(JSON.stringify({ ok: false }))
+            fs.writeFileSync(stateFile, JSON.stringify(next, null, 2), 'utf-8')
+            res.end(JSON.stringify({ ok: true, ...next }))
+          } catch (e) {
+            res.statusCode = 400
+            res.end(JSON.stringify({ ok: false, error: e.message }))
+          }
+        })
       })
     }
   }
 }
 
 export default defineConfig({
-  plugins: [vue(), localRecordPlugin()],
+  plugins: [vue(), localStatePlugin()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url))
     }
   },
   server: {
-    port: 5173,
+    port: 5174,
     open: true
   }
 })
