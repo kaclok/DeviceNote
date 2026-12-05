@@ -1,0 +1,29 @@
+:root {
+  --bg-plum: #382e40;
+  --tube-rim: #d1d5db;
+  --liquid-cyan: #38bdf8;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  margin: 0;
+  font-family: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: var(--bg-plum);
+  background-image:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.026) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 255, 255, 0.026) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.026) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.026) 75%);
+  background-size: 64px 64px;
+  background-position: 0 0, 0 32px, 32px -32px, -32px 0;
+  color: #f3f4f6;
+  min-height: 100vh;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  user-select: none;
+  -webkit-user-select: none;
+}

@@ -75,3 +75,6 @@ backend/lp-jtlj/.logs/log.txt
 /MondrianBlocks/front/node_modules
 /MondrianBlocks/front/.idea
 /MondrianBlocks/front/dist
+/Game/WaterMeasure/front/node_modules
+/Game/WaterMeasure/front/dist
+/Game/WaterMeasure/front/.idea
