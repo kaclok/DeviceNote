@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-05T03:52:55.978Z",
+  "updatedAt": "2026-12-05T06:36:10.249Z",
   "records": {
     "1": {
       "levelId": 1,
@@ -19,7 +19,7 @@
     }
   },
   "progress": {
-    "lastAttemptedId": 1,
-    "updatedAt": "2026-12-05T03:52:55.945Z"
+    "lastAttemptedId": 2,
+    "updatedAt": "2026-12-05T06:36:10.211Z"
   }
 }

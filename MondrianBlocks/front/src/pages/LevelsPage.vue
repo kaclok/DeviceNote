@@ -2,13 +2,13 @@
   <div class="select-shell">
     <!-- Top Toolbar -->
     <header class="select-topbar">
-      <el-button size="small" type="primary" @click="$emit('select-level', continueTarget)">
+      <el-button size="small" type="primary" @click="openLevel(continueTarget)">
         {{ t.nextLevelBtn }}
       </el-button>
 
       <div class="topbar-actions">
         <span class="progress-plain-text">{{ progressText }}</span>
-        <el-button size="small" type="info" @click="$emit('open-settings')">
+        <el-button size="small" type="info" @click="openSettings">
           {{ t.settings }}
         </el-button>
       </div>
@@ -30,7 +30,7 @@
         :key="lv.l"
         type="button"
         :class="['level-card', { 'is-current': lv.l === currentLevel }]"
-        @click="$emit('select-level', lv.l)"
+        @click="openLevel(lv.l)"
       >
         <div class="card-top">
           <span class="card-num" :style="{ color: getDifficultyColor(lv.d) }">
@@ -41,7 +41,7 @@
 
         <div class="mini-board">
           <div
-            v-for="(blk, bIdx) in (levelStatus?.[String(lv.l)]?.layout || [])"
+            v-for="(blk, bIdx) in (levelStatusMap?.[String(lv.l)]?.layout || [])"
             :key="'b-' + bIdx"
             class="mini-obs"
             :style="{
@@ -67,25 +67,19 @@
       </button>
     </div>
 
-    <!-- Pagination -->
+    <!-- Pagination (single row, prev/next + windowed page numbers) -->
     <div class="pager-wrap">
-      <el-pagination
-        v-model:current-page="page"
-        :page-size="LEVEL_PAGE_SIZE"
-        :total="TOTAL_LEVEL_PAGES * LEVEL_PAGE_SIZE"
-        layout="prev, pager, next"
-        size="small"
-        background
-      />
+      <LevelPager v-model="page" :total="TOTAL_LEVEL_PAGES" />
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
+import { useRouter } from 'vue-router'
+import LevelPager from '../components/LevelPager.vue'
 import {
   LEVEL_PAGES,
-  LEVEL_PAGE_SIZE,
   TOTAL_LEVEL_PAGES,
   DIFF_START_PAGE,
   TOTAL_LEVELS,
@@ -93,31 +87,33 @@ import {
   getDifficultyColor,
   getPieceColor
 } from '../utils/levelGenerator'
+import { useGameStore } from '../store/gameStore'
 
-const props = defineProps({
-  t: Object,
-  currentLevel: Number,
-  lastAttemptedLevel: Number,
-  clearedSet: Set,
-  levelStatus: Object
-})
+const router = useRouter()
+const { t, currentLevelNum, clearedSet, lastAttemptedLevel, levelStatusMap, levelsPage } =
+  useGameStore()
 
-defineEmits(['select-level', 'open-settings'])
-
-const progressText = computed(() => `${props.clearedSet.size}/${TOTAL_LEVELS}`)
+const currentLevel = computed(() => currentLevelNum.value)
+const progressText = computed(() => `${clearedSet.value.size}/${TOTAL_LEVELS}`)
 
 const continueTarget = computed(() => {
-  if (props.lastAttemptedLevel != null && !props.clearedSet.has(props.lastAttemptedLevel)) {
-    return props.lastAttemptedLevel
+  const cleared = clearedSet.value
+  const last = lastAttemptedLevel.value
+  if (last != null && !cleared.has(last)) {
+    return last
   }
-  if (props.clearedSet.size > 0) {
-    const maxCleared = Math.max(...props.clearedSet)
+  if (cleared.size > 0) {
+    const maxCleared = Math.max(...cleared)
     return Math.min(TOTAL_LEVELS, maxCleared + 1)
   }
   return 1
 })
 
-const page = ref(getLevelPage(continueTarget.value))
+// 分页状态放在 store 中，切换设置页/关卡页再返回时保留用户浏览位置
+const page = levelsPage
+if (!page.value) {
+  page.value = getLevelPage(continueTarget.value)
+}
 
 const pagedLevels = computed(() => {
   const safePage = Math.min(Math.max(1, page.value), TOTAL_LEVEL_PAGES)
@@ -128,6 +124,14 @@ const activeDiff = computed(() => pagedLevels.value[0]?.d || 'easy')
 
 function jumpToDiff(diff) {
   page.value = DIFF_START_PAGE[diff] || 1
+}
+
+function openLevel(levelNum) {
+  router.push(`/level/${levelNum}`)
+}
+
+function openSettings() {
+  router.push('/settings')
 }
 </script>
 
@@ -239,5 +243,6 @@ function jumpToDiff(diff) {
   display: flex;
   justify-content: center;
   padding-top: 2px;
+  width: 100%;
 }
 </style>

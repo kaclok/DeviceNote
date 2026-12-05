@@ -44,19 +44,22 @@
           :class="{ cleared: Boolean(records[lvl.id]?.cleared) }"
           @click="openLevel(lvl)"
         >
-          <!-- 已通关角标：纯绿色对勾 -->
+          <!-- 已通关标记：绿色圆底 + 淡黄对勾（矢量重绘，颜色取自参考图） -->
           <svg
             v-if="records[lvl.id]?.cleared"
             class="corner-check"
             viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="3.4"
-            stroke-linecap="round"
-            stroke-linejoin="round"
             aria-hidden="true"
           >
-            <path d="M20 6L9 17l-5-5" />
+            <circle cx="12" cy="12" r="11" fill="#10b981" />
+            <path
+              d="M6.6 12.2l3.6 3.5 7.2-7.5"
+              fill="none"
+              stroke="#fff6d3"
+              stroke-width="3.1"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
           </svg>
 
           <div class="card-top">
@@ -410,12 +413,11 @@ function openLevel(lvl) {
 /* 已通关：右上角纯绿色对勾（无 emoji 方框） */
 .corner-check {
   position: absolute;
-  top: 1px;
-  right: 1px;
-  width: 18px;
-  height: 18px;
-  color: var(--accent-emerald);
-  filter: drop-shadow(0 0 4px rgba(52, 211, 153, 0.45));
+  top: 3px;
+  right: 3px;
+  width: 20px;
+  height: 20px;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
   pointer-events: none;
 }
 
@@ -426,7 +428,7 @@ function openLevel(lvl) {
   align-items: center;
   justify-content: space-between;
   gap: 1px 4px;
-  padding-right: 14px;
+  padding-right: 16px;
 }
 .lvl-badge {
   flex-shrink: 0;
