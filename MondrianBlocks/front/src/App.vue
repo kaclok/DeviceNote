@@ -25,10 +25,10 @@
                         <el-button
                             size="small"
                             type="warning"
-                            :disabled="hintsLeft <= 0 || allPlaced"
+                            :disabled="allPlaced"
                             @click="useHint"
                         >
-                            {{ `${t.hint}(${hintsLeft})` }}
+                            {{ t.hint }}
                         </el-button>
                         <el-button size="small" type="info" @click="startLevel(currentLevelNum, true)">
                             {{ t.reset }}
@@ -197,7 +197,6 @@ const darkTheme = ref(loadBool(STORAGE_THEME_KEY, false))
 const lang = ref(loadStr(STORAGE_LANG_KEY, 'CN'))
 const levelData = ref(getLevel(currentLevelNum.value))
 const selectedPieceId = ref(null)
-const hintsLeft = ref(8)
 const winVisible = ref(false)
 const settingsVisible = ref(false)
 
@@ -369,7 +368,6 @@ function startLevel(num, forceFresh = false) {
         }
     }
 
-    hintsLeft.value = 8
     const firstUnplaced = nextLevel.pieces.find((p) => !p.placed)
     selectedPieceId.value = firstUnplaced ? firstUnplaced.id : null
     winVisible.value = false
@@ -427,7 +425,6 @@ function rotatePiece(piece) {
 }
 
 function useHint() {
-    if (hintsLeft.value <= 0) return
     const pieces = levelData.value.pieces
     const target =
         pieces.find((p) => p.id === selectedPieceId.value && !p.placed) ||
@@ -452,7 +449,6 @@ function useHint() {
     target.w = target.solW
     target.h = target.solH
     placeRectOnBoard(target, target.solR, target.solC)
-    hintsLeft.value--
     playTone(520, 0.12, 'triangle', 740)
     drawBoard()
     renderThumb(target)
