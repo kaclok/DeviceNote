@@ -9,6 +9,7 @@ import com.smlj.mondrianblocks.mapper.LevelMapper;
 import com.smlj.mondrianblocks.model.BlockInfo;
 import com.smlj.mondrianblocks.model.BlockPos;
 import com.smlj.mondrianblocks.model.DiffStat;
+import com.smlj.mondrianblocks.model.EDifficulty;
 import com.smlj.mondrianblocks.model.LevelRow;
 import org.springframework.stereotype.Service;
 
@@ -20,8 +21,6 @@ import java.util.stream.Collectors;
 @Service
 public class LevelService {
 
-    private static final int PAGE_SIZE = 16;
-
     private final LevelMapper levelMapper;
 
     public LevelService(LevelMapper levelMapper) {
@@ -29,16 +28,13 @@ public class LevelService {
     }
 
     /**
-     * 首屏元信息：总关卡数、页数、每难度区间与起始页、块字典（缩略图配色/尺寸用）。
-     * 页数按“难度分组 + 组内 id”累计，与 findPage 的 order by difficulty, id 保持一致。
+     * 首屏元信息：关卡总数、难度区间（渲染筛选器/算每难度页数/配色，页大小由前端决定）、块字典。
      */
     public LevelMetaDto getMeta() {
         List<DiffStat> stats = levelMapper.countByDifficulty();
         List<BlockInfo> blocks = levelMapper.findBlocks();
 
-        int startPage = 1;
         int total = 0;
-        int maxLevelId = 1;
         List<LevelMetaDto.DiffRange> difficulties = new ArrayList<>();
 
         for (DiffStat stat : stats) {
@@ -46,22 +42,19 @@ public class LevelService {
             if (count <= 0) {
                 continue;
             }
+            EDifficulty difficulty = stat.getDifficulty() == null ? EDifficulty.Easy : stat.getDifficulty();
             total += count;
-            maxLevelId = Math.max(maxLevelId, stat.getLastId() == null ? 1 : stat.getLastId());
             difficulties.add(new LevelMetaDto.DiffRange(
-                    stat.getDifficulty() == null ? 1 : stat.getDifficulty(),
+                    difficulty,
+                    difficulty.name(),
+                    difficulty.getColor(),
                     stat.getFirstId(),
-                    stat.getLastId(),
-                    startPage
+                    stat.getLastId()
             ));
-            startPage += (count + PAGE_SIZE - 1) / PAGE_SIZE;
         }
 
         return new LevelMetaDto(
                 total,
-                PAGE_SIZE,
-                startPage - 1,
-                maxLevelId,
                 difficulties,
                 blocks.stream()
                         .map(b -> new LevelMetaDto.BlockMeta(b.getId(), b.getW(), b.getH(), b.getColor()))
@@ -70,18 +63,21 @@ public class LevelService {
     }
 
     /**
-     * PageHelper 分页：XML 里不写 limit/offset，由拦截器按 pageNum/pageSize 改写 SQL。
-     * 返回 PageSerializable（{total, list}）。
+     * 难度作为筛选条件：pageNum 是该难度内的页码（从 1 开始），total 为该难度关卡数。
+     * PageHelper 负责改写 SQL 与 count。
      */
     @SuppressWarnings("unchecked")
-    public PageSerializable<LevelDto> getPage(int pageNum, int pageSize) {
+    public PageSerializable<LevelDto> getPage(int pageNum, int pageSize, int difficultyCode) {
+        int size = Math.max(1, pageSize);
+        int page = Math.max(1, pageNum);
+        EDifficulty difficulty = EDifficulty.fromCode(difficultyCode);
         Map<Integer, BlockInfo> dict = blockDict();
 
-        PageHelper.startPage(pageNum, pageSize);
-        List<LevelRow> rows = levelMapper.findPage();
+        PageHelper.startPage(page, size);
+        List<LevelRow> rows = levelMapper.findPageByDifficulty(difficulty);
         Page<LevelRow> srcPage = (Page<LevelRow>) rows;
 
-        Page<LevelDto> dtoPage = new Page<>(srcPage.getPageNum(), srcPage.getPageSize());
+        Page<LevelDto> dtoPage = new Page<>(page, size);
         dtoPage.setTotal(srcPage.getTotal());
         for (LevelRow row : srcPage) {
             dtoPage.add(toDto(row, dict));
@@ -109,7 +105,7 @@ public class LevelService {
     private LevelDto toDto(LevelRow row, Map<Integer, BlockInfo> dict) {
         return new LevelDto(
                 row.getId() == null ? 0 : row.getId(),
-                row.getDifficulty() == null ? 1 : row.getDifficulty(),
+                row.getDifficulty() == null ? EDifficulty.Easy : row.getDifficulty(),
                 row.getBoardW() == null ? 8 : row.getBoardW(),
                 row.getBoardH() == null ? 8 : row.getBoardH(),
                 toBlocks(row.getFixed(), dict),

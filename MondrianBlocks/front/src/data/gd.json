@@ -1,7 +1,7 @@
 {
   "i18n": {
     "CN": {
-      "nextLevelBtn": "下一关",
+      "nextLevelBtn": "继续",
       "backToLevels": "返回",
       "prev": "◀ 上关",
       "next": "下关 ▶",
@@ -24,10 +24,23 @@
       "nextBtn": "下一关 ▶",
       "easy": "简单",
       "medium": "中等",
-      "hard": "困难"
+      "hard": "困难",
+      "expert": "专家",
+      "appName": "趣味拼图",
+      "continueBtn": "继续",
+      "passLabel": "通关",
+      "helpTitle": "游戏玩法说明",
+      "helpIntro": "把所有方块拖到棋盘上，铺满整块区域——不重叠、不留空。",
+      "helpTip1Title": "拖方块 → 拖到棋盘松手",
+      "helpTip1Desc": "方块会吸附到最近的空格",
+      "helpTip2Title": "单击方块 → 旋转 90°",
+      "helpTip2Desc": "托盘里的方块点一下即可旋转；拖动时在棋盘上快速上划也能旋转",
+      "helpTip3Title": "拖起棋盘上的方块 → 重新摆放",
+      "helpTip3Desc": "把方块拖出棋盘即可放回托盘",
+      "helpGotIt": "我知道了"
     },
     "EN": {
-      "nextLevelBtn": "Next Level",
+      "nextLevelBtn": "Continue",
       "backToLevels": "Back",
       "prev": "◀ Prev",
       "next": "Next ▶",
@@ -50,7 +63,20 @@
       "nextBtn": "Next ▶",
       "easy": "Easy",
       "medium": "Medium",
-      "hard": "Hard"
+      "hard": "Hard",
+      "expert": "Expert",
+      "appName": "MondrianBlocks",
+      "continueBtn": "Continue",
+      "passLabel": "Cleared",
+      "helpTitle": "How to Play",
+      "helpIntro": "Drag every block onto the board until the whole area is filled — no overlap, no gaps.",
+      "helpTip1Title": "Drag a block onto the board",
+      "helpTip1Desc": "Release to snap it into the nearest free cells",
+      "helpTip2Title": "Tap a block to rotate 90°",
+      "helpTip2Desc": "Tap a tray block to rotate it, or flick up and down while dragging over the board",
+      "helpTip3Title": "Drag a placed block to move it",
+      "helpTip3Desc": "Drop it outside the board to send it back to the tray",
+      "helpGotIt": "Got it"
     }
   },
   "themes": {
@@ -63,7 +89,9 @@
       "pillBg": "#1e293b",
       "pillText": "#ffffff",
       "obsFill": "#cbd5e1",
-      "obsBorder": "#0f172a"
+      "obsBorder": "#0f172a",
+      "accent": "#f5c518",
+      "accentText": "#1a1a1a"
     },
     "dark": {
       "appBg": "#0f172a",
@@ -74,7 +102,9 @@
       "pillBg": "#1e293b",
       "pillText": "#f8fafc",
       "obsFill": "#94a3b8",
-      "obsBorder": "#0f172a"
+      "obsBorder": "#0f172a",
+      "accent": "#f5c518",
+      "accentText": "#1a1a1a"
     }
   }
 }

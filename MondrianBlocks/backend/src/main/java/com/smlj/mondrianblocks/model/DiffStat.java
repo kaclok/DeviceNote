@@ -10,7 +10,7 @@ import lombok.Setter;
 @Setter
 public class DiffStat {
 
-    private Integer difficulty;
+    private EDifficulty difficulty;
     private Integer cnt;
     private Integer firstId;
     private Integer lastId;

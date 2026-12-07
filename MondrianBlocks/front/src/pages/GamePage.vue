@@ -111,7 +111,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
-import { getDifficultyColor, playTone } from '../utils/levelGenerator'
+import { playTone } from '../utils/levelGenerator'
 import {
   drawBlockRect,
   drawStaticBoardLayer,
@@ -134,6 +134,7 @@ const {
   totalLevels,
   maxLevelId,
   diffBounds,
+  diffColor: diffColorOf,
   getLevel,
   fetchLevel,
   rememberLevel,
@@ -180,7 +181,7 @@ function setThumbCanvasRef(id, el) {
   else thumbCanvasMap.delete(id)
 }
 
-const diffColor = computed(() => getDifficultyColor(levelData.value.diff))
+const diffColor = computed(() => diffColorOf(levelData.value.diff))
 const isFirstInDiff = computed(
   () => levelNum.value <= (diffBounds.value[levelData.value.diff]?.first ?? 1)
 )

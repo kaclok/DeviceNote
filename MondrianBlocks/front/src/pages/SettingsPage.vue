@@ -24,13 +24,6 @@
           <el-radio-button :value="true">{{ t.darkTheme }}</el-radio-button>
         </el-radio-group>
       </div>
-
-      <div class="setting-row">
-        <span class="setting-label">{{ t.progressData }}</span>
-        <el-button size="small" type="primary" @click="exportData">
-          {{ t.exportData }}
-        </el-button>
-      </div>
     </section>
   </div>
 </template>
@@ -40,7 +33,7 @@ import { useRouter } from 'vue-router'
 import { useGameStore } from '../store/gameStore'
 
 const router = useRouter()
-const { t, lang, darkTheme, setLang, setTheme, exportData } = useGameStore()
+const { t, lang, darkTheme, setLang, setTheme } = useGameStore()
 
 function goBack() {
   router.push('/levels')

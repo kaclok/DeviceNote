@@ -22,9 +22,9 @@
         <result column="color" property="color"/>
     </resultMap>
 
-    <!-- 分页由 PageHelper 改写 SQL，这里不写 limit/offset；
-         顺序必须与 meta 中“按难度累计页数”的算法一致：order by difficulty, id -->
-    <select id="findPage" resultMap="levelRowMap">
+    <!-- 单难度分页：分页由 PageHelper 改写 SQL（不写 limit/offset），
+         难度列是 DB 枚举 "EDifficulty"，比较时需要 cast -->
+    <select id="findPageByDifficulty" resultMap="levelRowMap">
         select l.id,
                l.difficulty,
                b.w as board_w,
@@ -33,7 +33,8 @@
                l.dynamic
         from g_modrianblocks_levels l
                  join g_modrianblocks_board b on b.id = l.board_id
-        order by l.difficulty, l.id
+        where l.difficulty = cast(#{difficulty} as "EDifficulty")
+        order by l.id
     </select>
 
     <select id="findById" resultMap="levelRowMap">

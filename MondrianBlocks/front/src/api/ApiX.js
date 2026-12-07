@@ -10,9 +10,9 @@ export const ApiX = {
     return body.data
   },
 
-  // 关卡分页：PageHelper 返回 { total, list }
-  async getLevelPage(pageNum, pageSize) {
-    const body = await get('/levels/page', { pageNum, pageSize })
+  // 关卡分页：难度为筛选条件，pageNum 是该难度内的页码；PageHelper 返回 { total, list }
+  async getLevelPage(pageNum, pageSize, difficulty) {
+    const body = await get('/levels/page', { pageNum, pageSize, difficulty })
     return body.data
   },
 

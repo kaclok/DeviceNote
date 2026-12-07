@@ -13,7 +13,7 @@ import java.util.List;
 public class LevelRow {
 
     private Integer id;
-    private Integer difficulty;
+    private EDifficulty difficulty;
     private Integer boardW;
     private Integer boardH;
     private List<BlockPos> fixed;

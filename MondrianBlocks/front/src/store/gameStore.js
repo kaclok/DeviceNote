@@ -44,15 +44,15 @@ const bootError = ref('')
 // 元信息（首屏一次）：总关卡数、页数、难度区间与起始页、块字典
 const meta = ref({
   totalLevels: 0,
-  pageSize: 16,
-  totalPages: 0,
-  maxLevelId: 1,
   difficulties: [],
   blocks: []
 })
 
+// 页大小由前端决定（后端按要求使用传入值）
+const PAGE_SIZE = 16
+
 const blockDict = new Map()    // blockId -> { w, h, color }
-const pageCache = new Map()    // page -> raw level[]
+const pageCache = new Map()    // `${difficulty}:${page}` -> raw level[]
 const levelCache = new Map()   // levelId -> built level
 const pendingPages = new Map()
 const pendingLevels = new Map()
@@ -62,6 +62,7 @@ const lastAttemptedLevel = ref(null)
 const levelStatusMap = ref({})
 const currentLevelNum = ref(Number(loadStr(STORAGE_LEVEL_KEY, '1')) || 1)
 const levelsPage = ref(0)
+const levelsDiff = ref(0)
 
 // ---- 派生 ----
 const t = computed(() => gdConfig.i18n[lang.value] || gdConfig.i18n.CN)
@@ -74,18 +75,20 @@ const themeVars = computed(() => ({
   '--pill-text': activeTheme.value.pillText,
   '--obs-fill': activeTheme.value.obsFill,
   '--obs-border': activeTheme.value.obsBorder,
+  '--accent': activeTheme.value.accent,
+  '--accent-text': activeTheme.value.accentText,
   backgroundColor: activeTheme.value.appBg,
   color: activeTheme.value.textColor
 }))
 
 const totalLevels = computed(() => meta.value.totalLevels)
-const totalPages = computed(() => meta.value.totalPages)
-const maxLevelId = computed(() => meta.value.maxLevelId)
-const diffStartPage = computed(() => {
-  const out = {}
-  for (const d of meta.value.difficulties) out[d.difficulty] = d.startPage
-  return out
+// 最大关卡号 = 最后一段难度的 last，无需后端单独下发
+const maxLevelId = computed(() => {
+  const list = meta.value.difficulties
+  return list.length ? Math.max(...list.map((d) => d.last)) : 1
 })
+// 难度筛选项完全来自后端 meta（数量、顺序、label 都不写死）
+const difficulties = computed(() => meta.value.difficulties)
 const diffBounds = computed(() => {
   const out = {}
   for (const d of meta.value.difficulties) out[d.difficulty] = { first: d.first, last: d.last }
@@ -112,9 +115,6 @@ function setTheme(val) {
 function applyMeta(m) {
   meta.value = {
     totalLevels: m?.totalLevels || 0,
-    pageSize: m?.pageSize || 16,
-    totalPages: m?.totalPages || 0,
-    maxLevelId: m?.maxLevelId || 1,
     difficulties: m?.difficulties || [],
     blocks: m?.blocks || []
   }
@@ -189,33 +189,47 @@ async function fetchLevel(levelId) {
   return task
 }
 
-async function fetchPage(page) {
+async function fetchPage(difficulty, page) {
   const safePage = Math.max(1, page)
-  if (pageCache.has(safePage)) return pageCache.get(safePage)
-  if (pendingPages.has(safePage)) return pendingPages.get(safePage)
+  const key = `${difficulty}:${safePage}`
+  if (pageCache.has(key)) return pageCache.get(key)
+  if (pendingPages.has(key)) return pendingPages.get(key)
 
-  const task = ApiX.getLevelPage(safePage, meta.value.pageSize || 16)
+  const task = ApiX.getLevelPage(safePage, PAGE_SIZE, difficulty)
     .then((res) => {
       const raws = (res?.list || []).map(toRaw)
       for (const raw of raws) cacheRaw(raw)
-      pageCache.set(safePage, raws)
+      pageCache.set(key, raws)
       return raws
     })
-    .finally(() => pendingPages.delete(safePage))
+    .finally(() => pendingPages.delete(key))
 
-  pendingPages.set(safePage, task)
+  pendingPages.set(key, task)
   return task
 }
 
-// 页码换算：依赖“同一难度内关卡号连续”，区间与起始页都来自后端 meta
-function getLevelPage(levelId) {
-  const size = meta.value.pageSize || 16
+// 难度展示色也来自后端 meta
+function diffColor(difficulty) {
+  const d = meta.value.difficulties.find((x) => x.difficulty === difficulty)
+  return d?.color || '#3b82f6'
+}
+
+// 某难度下的页数（难度条数不整除 pageSize 时向上取整）
+function diffPageCount(difficulty) {
+  const d = meta.value.difficulties.find((x) => x.difficulty === difficulty)
+  if (!d) return 0
+  return Math.ceil((d.last - d.first + 1) / PAGE_SIZE)
+}
+
+// 关卡 -> (难度, 该难度内页码)：依赖“同一难度内关卡号连续”
+function getLevelLocation(levelId) {
   for (const d of meta.value.difficulties) {
     if (levelId >= d.first && levelId <= d.last) {
-      return d.startPage + Math.floor((levelId - d.first) / size)
+      return { difficulty: d.difficulty, page: Math.floor((levelId - d.first) / PAGE_SIZE) + 1 }
     }
   }
-  return 1
+  const first = meta.value.difficulties[0]
+  return { difficulty: first ? first.difficulty : 1, page: 1 }
 }
 
 // ---- 进度 ----
@@ -276,25 +290,6 @@ function rememberLevel(num) {
   })
 }
 
-function exportData() {
-  const payload = {
-    totalLevels: totalLevels.value,
-    completedCount: clearedLevels.value.length,
-    lastAttemptedLevel: lastAttemptedLevel.value,
-    clearedLevels: [...clearedLevels.value].sort((a, b) => a - b),
-    levelStatus: levelStatusMap.value
-  }
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = 'data.json'
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  URL.revokeObjectURL(url)
-}
-
 async function boot() {
   if (bootState.value === 'loading') return
   bootState.value = 'loading'
@@ -324,16 +319,18 @@ export function useGameStore() {
     activeTheme,
     themeVars,
     totalLevels,
-    totalPages,
     maxLevelId,
-    diffStartPage,
+    difficulties,
     diffBounds,
-    getLevelPage,
+    diffColor,
+    getLevelLocation,
+    diffPageCount,
     getLevel,
     fetchLevel,
     fetchPage,
     currentLevelNum,
     levelsPage,
+    levelsDiff,
     clearedSet,
     lastAttemptedLevel,
     levelStatusMap,
@@ -342,6 +339,5 @@ export function useGameStore() {
     setTheme,
     rememberLevel,
     saveLevelProgress,
-    exportData
   }
 }

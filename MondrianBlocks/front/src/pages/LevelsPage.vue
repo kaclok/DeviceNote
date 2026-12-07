@@ -14,12 +14,17 @@
       </div>
     </header>
 
-    <!-- 3 Difficulty Radio Buttons (Jump to corresponding page in full list) -->
+    <!-- 难度筛选（选项来自后端 meta.difficulties，数量不写死） -->
     <div class="radio-bar">
-      <el-radio-group :model-value="activeDiff" size="small" class="diff-radio-group" @change="jumpToDiff">
-        <el-radio :value="1" class="diff-1">{{ t.easy }}</el-radio>
-        <el-radio :value="2" class="diff-2">{{ t.medium }}</el-radio>
-        <el-radio :value="3" class="diff-3">{{ t.hard }}</el-radio>
+      <el-radio-group :model-value="diff" size="small" class="diff-radio-group" @change="jumpToDiff">
+        <el-radio
+          v-for="d in difficulties"
+          :key="d.difficulty"
+          :value="d.difficulty"
+          :style="{ '--el-color-primary': d.color }"
+        >
+          {{ diffLabel(d) }}
+        </el-radio>
       </el-radio-group>
     </div>
 
@@ -39,7 +44,7 @@
         @click="openLevel(lv.l)"
       >
         <div class="card-top">
-          <span class="card-num" :style="{ color: getDifficultyColor(lv.d) }">
+          <span class="card-num" :style="{ color: diffColor(lv.d) }">
             {{ `${t.levelCardPrefix} ${lv.l}` }}
           </span>
           <span v-if="clearedSet.has(lv.l)" class="cleared-badge" aria-label="cleared">✓</span>
@@ -73,9 +78,9 @@
       </button>
     </div>
 
-    <!-- Pagination (single row, prev/next + windowed page numbers) -->
+    <!-- Pagination：页码是当前难度内的页码，从 1 开始 -->
     <div class="pager-wrap">
-      <LevelPager v-model="page" :total="totalPages" />
+      <LevelPager v-model="page" :total="pageCount" />
     </div>
   </div>
 </template>
@@ -84,21 +89,23 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import LevelPager from '../components/LevelPager.vue'
-import { getDifficultyColor } from '../utils/levelGenerator'
 import { useGameStore } from '../store/gameStore'
 
 const router = useRouter()
 const {
   t,
   totalLevels,
-  totalPages,
-  diffStartPage,
-  getLevelPage,
+  maxLevelId,
+  difficulties,
+  diffColor,
+  getLevelLocation,
+  diffPageCount,
   currentLevelNum,
   clearedSet,
   lastAttemptedLevel,
   levelStatusMap,
   levelsPage,
+  levelsDiff,
   fetchPage
 } = useGameStore()
 
@@ -113,18 +120,22 @@ const continueTarget = computed(() => {
   }
   if (cleared.size > 0) {
     const maxCleared = Math.max(...cleared)
-    return Math.min(totalLevels.value, maxCleared + 1)
+    return Math.min(maxLevelId.value, maxCleared + 1)
   }
   return 1
 })
 
-// 分页状态放在 store 中，切换设置页/关卡页再返回时保留用户浏览位置
+// 筛选难度 + 该难度内页码，放在 store 中以便返回时保留位置
 const page = levelsPage
-if (!page.value) {
-  page.value = getLevelPage(continueTarget.value)
+const diff = levelsDiff
+if (!page.value || !diff.value) {
+  const loc = getLevelLocation(continueTarget.value)
+  diff.value = loc.difficulty
+  page.value = loc.page
 }
 
-// 当前页数据：按页向后端请求，翻页即拉取
+const pageCount = computed(() => diffPageCount(diff.value))
+
 const items = ref([])
 const loading = ref(false)
 const pageError = ref('')
@@ -135,7 +146,7 @@ async function loadPage(p) {
   loading.value = true
   pageError.value = ''
   try {
-    const raws = await fetchPage(p)
+    const raws = await fetchPage(diff.value, p)
     if (mySeq === seq) items.value = raws
   } catch (err) {
     if (mySeq === seq) pageError.value = err?.message || '加载失败'
@@ -144,12 +155,22 @@ async function loadPage(p) {
   }
 }
 
-watch(page, (p) => loadPage(p), { immediate: true })
+watch([diff, page], ([, p]) => loadPage(p), { immediate: true })
 
-const activeDiff = computed(() => items.value[0]?.d || 1)
+// 难度文案优先用本地 i18n，缺失时回落到后端 label（新增难度无需改前端即可显示）
+const DIFF_I18N_KEYS = { 1: 'easy', 2: 'medium', 3: 'hard', 4: 'expert' }
 
-function jumpToDiff(diff) {
-  page.value = diffStartPage.value[diff] || 1
+function diffLabel(d) {
+  return t.value[DIFF_I18N_KEYS[d.difficulty]] || d.label
+}
+
+function jumpToDiff(code) {
+  if (code === diff.value) {
+    page.value = 1
+    return
+  }
+  diff.value = code
+  page.value = 1
 }
 
 function openLevel(levelNum) {
@@ -200,9 +221,6 @@ function openSettings() {
   margin-right: 0;
   height: 24px;
 }
-.diff-1 { --el-color-primary: #10b981; }
-.diff-2 { --el-color-primary: #f59e0b; }
-.diff-3 { --el-color-primary: #ef4444; }
 .grid-hint {
   font-size: 12px;
   opacity: 0.75;

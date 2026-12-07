@@ -1,10 +1,5 @@
 export const PIECE_BORDER_COLOR = '#1a1a1a'
 
-export function getDifficultyColor(diff) {
-  if (diff === 1) return '#10b981' // 绿色
-  if (diff === 2) return '#f59e0b' // 橙色
-  return '#ef4444' // 红色
-}
 
 let audioCtx = null
 export function playTone(freq, dur = 0.07, type = 'sine', endFreq = null) {

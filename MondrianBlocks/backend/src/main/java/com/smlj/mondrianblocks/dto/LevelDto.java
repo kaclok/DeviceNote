@@ -1,14 +1,16 @@
 package com.smlj.mondrianblocks.dto;
 
+import com.smlj.mondrianblocks.model.EDifficulty;
+
 import java.util.List;
 
 /**
- * 关卡：difficulty 为 1/2/3（对应 g_modrianblocks_levels.difficulty）。
+ * 关卡：difficulty 为数据库枚举 EDifficulty（JSON 输出 1..4）。
  * fixed = 固定障碍块，dynamic = 可摆放块（含解法位置）。
  */
 public record LevelDto(
         int id,
-        int difficulty,
+        EDifficulty difficulty,
         int boardW,
         int boardH,
         List<Block> fixed,

@@ -47,11 +47,15 @@ public class LevelController {
         return ApiResult.ok(levelService.getMeta());
     }
 
+    /**
+     * 难度作为筛选条件：pageNum 是该难度内的页码（从 1 开始）。
+     */
     @GetMapping("/levels/page")
     public ApiResult<PageSerializable<LevelDto>> page(
             @RequestParam(defaultValue = "1") int pageNum,
-            @RequestParam(defaultValue = "16") int pageSize) {
-        return ApiResult.ok(levelService.getPage(pageNum, pageSize));
+            @RequestParam(defaultValue = "16") int pageSize,
+            @RequestParam(defaultValue = "1") int difficulty) {
+        return ApiResult.ok(levelService.getPage(pageNum, pageSize, difficulty));
     }
 
     @GetMapping("/levels/{id}")
