@@ -1,16 +1,31 @@
 <template>
   <div class="select-shell">
-    <!-- Top Toolbar -->
-    <header class="select-topbar">
-      <el-button size="small" type="primary" @click="openLevel(continueTarget)">
-        {{ t.nextLevelBtn }}
-      </el-button>
+    <!-- App bar：logo 进设置，问号进玩法说明 -->
+    <header class="app-bar">
+      <div class="app-bar-left">
+        <button class="logo-btn" type="button" :title="t.settings" @click="openSettings">
+          <svg class="logo-svg" viewBox="0 0 48 48" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="45" height="45" rx="12" fill="#121216"
+                  stroke="rgba(255, 255, 255, 0.22)" stroke-width="1.5"/>
+            <g stroke="#0b0b0f" stroke-width="1.6">
+              <rect x="8" y="8" width="15" height="15" fill="#ef4444"/>
+              <rect x="23" y="8" width="17" height="15" fill="#f5c518"/>
+              <rect x="8" y="23" width="15" height="17" fill="#3b82f6"/>
+              <rect x="23" y="23" width="17" height="17" fill="#f8fafc"/>
+            </g>
+          </svg>
+        </button>
+        <span class="app-name">{{ t.appName }}</span>
+        <button class="help-btn" type="button" :aria-label="t.helpTitle" @click="openHelp">?</button>
+      </div>
 
-      <div class="topbar-actions">
-        <span class="progress-plain-text">{{ progressText }}</span>
-        <el-button size="small" type="info" @click="openSettings">
-          {{ t.settings }}
-        </el-button>
+      <div class="app-bar-right">
+        <button class="continue-btn" type="button" @click="openLevel(continueTarget)">
+          <span class="continue-arrow">▶</span>{{ t.continueBtn }}
+        </button>
+        <span class="pass-pill">
+          {{ t.passLabel }} <b>{{ clearedSet.size }}</b>/{{ totalLevels }}
+        </span>
       </div>
     </header>
 
@@ -110,8 +125,6 @@ const {
 } = useGameStore()
 
 const currentLevel = computed(() => currentLevelNum.value)
-const progressText = computed(() => `${clearedSet.value.size}/${totalLevels.value}`)
-
 const continueTarget = computed(() => {
   const cleared = clearedSet.value
   const last = lastAttemptedLevel.value
@@ -180,6 +193,10 @@ function openLevel(levelNum) {
 function openSettings() {
   router.push('/settings')
 }
+
+function openHelp() {
+  router.push('/help')
+}
 </script>
 
 <style scoped>
@@ -190,22 +207,94 @@ function openSettings() {
   flex-direction: column;
   gap: 10px;
 }
-.select-topbar {
+.app-bar {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+  padding: 6px 8px;
+  border-radius: 14px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
 }
-.topbar-actions {
+.app-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.logo-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+.logo-btn:hover {
+  transform: translateY(-1px);
+}
+.logo-svg {
+  width: 34px;
+  height: 34px;
+  display: block;
+}
+.app-name {
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.help-btn {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 9999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.app-bar-right {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.progress-plain-text {
+.continue-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 9999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.continue-arrow {
+  font-size: 9px;
+}
+.pass-pill {
+  padding: 6px 10px;
+  border-radius: 9999px;
+  background: var(--pill-bg);
+  color: var(--pill-text);
   font-size: 12px;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  opacity: 0.85;
+  white-space: nowrap;
+}
+.pass-pill b {
+  color: var(--accent);
+  font-weight: 800;
 }
 .radio-bar {
   width: 100%;
