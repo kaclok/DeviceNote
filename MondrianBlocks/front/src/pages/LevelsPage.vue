@@ -2,16 +2,23 @@
   <div class="select-shell">
     <!-- App bar：logo 进设置，问号进玩法说明 -->
     <header class="app-bar">
-      <div class="app-bar-left">
+      <div class="app-bar-brand">
         <button class="logo-btn" type="button" :title="t.settings" @click="openSettings">
-          <svg class="logo-svg" viewBox="0 0 48 48" aria-hidden="true">
-            <rect x="1.5" y="1.5" width="45" height="45" rx="12" fill="#121216"
-                  stroke="rgba(255, 255, 255, 0.22)" stroke-width="1.5"/>
-            <g stroke="#0b0b0f" stroke-width="1.6">
-              <rect x="8" y="8" width="15" height="15" fill="#ef4444"/>
-              <rect x="23" y="8" width="17" height="15" fill="#f5c518"/>
-              <rect x="8" y="23" width="15" height="17" fill="#3b82f6"/>
-              <rect x="23" y="23" width="17" height="17" fill="#f8fafc"/>
+          <!-- logo 取自第 1 关的通关布局：8x8 网格，3 个障碍 + 8 块，正好铺满 -->
+          <svg class="logo-svg" viewBox="0 0 8 8" aria-hidden="true">
+            <rect width="8" height="8" fill="#1b1b1f"/>
+            <g stroke="#0b0b0f" stroke-width="0.14" stroke-linejoin="round">
+              <rect x="0" y="0" width="1" height="1" fill="#9aa0a6"/>
+              <rect x="6" y="0" width="2" height="1" fill="#9aa0a6"/>
+              <rect x="2" y="1" width="3" height="1" fill="#9aa0a6"/>
+              <rect x="1" y="0" width="5" height="1" fill="#10b981"/>
+              <rect x="0" y="1" width="2" height="2" fill="#f472b6"/>
+              <rect x="5" y="1" width="1" height="4" fill="#e67e22"/>
+              <rect x="6" y="1" width="2" height="4" fill="#8b5cf6"/>
+              <rect x="0" y="3" width="2" height="5" fill="#facc15"/>
+              <rect x="2" y="2" width="3" height="3" fill="#22c55e"/>
+              <rect x="2" y="5" width="2" height="3" fill="#ef4444"/>
+              <rect x="4" y="5" width="4" height="3" fill="#3b82f6"/>
             </g>
           </svg>
         </button>
@@ -19,29 +26,57 @@
         <button class="help-btn" type="button" :aria-label="t.helpTitle" @click="openHelp">?</button>
       </div>
 
-      <div class="app-bar-right">
+      <div class="app-bar-actions">
+        <!-- 通关 x/y → 难度下拉 → 继续 -->
+        <span
+          class="pass-pill"
+          :title="t.passLabel"
+          :aria-label="`${t.passLabel} ${clearedSet.size}/${totalLevels}`"
+        >
+        <b>{{ clearedSet.size }}</b>/{{ totalLevels }}
+        </span>
+
+        <!-- 难度筛选：下拉，选项为椭圆药丸，配色来自后端 -->
+        <div class="diff-picker">
+          <button
+            class="diff-trigger"
+            type="button"
+            :style="{ '--diff-color': currentDiffColor }"
+            :aria-label="t.diffFilterAria"
+            :aria-expanded="diffMenuOpen"
+            aria-haspopup="listbox"
+            @click="diffMenuOpen = !diffMenuOpen"
+          >
+            <span class="diff-dot" aria-hidden="true" />
+            <span class="diff-trigger-text">{{ currentDiffLabel }}</span>
+            <span class="diff-caret" aria-hidden="true">▾</span>
+          </button>
+
+          <div v-if="diffMenuOpen" class="diff-scrim" @click="diffMenuOpen = false" />
+          <div v-if="diffMenuOpen" class="diff-menu" role="listbox" :aria-label="t.diffFilterAria">
+            <button
+              v-for="d in difficulties"
+              :key="d.difficulty"
+              type="button"
+              role="option"
+              class="diff-option"
+              :class="{ 'is-active': d.difficulty === diff }"
+              :style="{ '--diff-color': d.color }"
+              :aria-selected="d.difficulty === diff"
+              @click="pickDiff(d.difficulty)"
+            >
+              <span class="diff-option-dot" aria-hidden="true" />
+              <span class="diff-option-text">{{ diffLabel(d) }}</span>
+              <span v-if="d.difficulty === diff" class="diff-option-check" aria-hidden="true">✓</span>
+            </button>
+          </div>
+        </div>
+
         <button class="continue-btn" type="button" @click="openLevel(continueTarget)">
           <span class="continue-arrow">▶</span>{{ t.continueBtn }}
         </button>
-        <span class="pass-pill">
-          {{ t.passLabel }} <b>{{ clearedSet.size }}</b>/{{ totalLevels }}
-        </span>
       </div>
     </header>
-
-    <!-- 难度筛选（选项来自后端 meta.difficulties，数量不写死） -->
-    <div class="radio-bar">
-      <el-radio-group :model-value="diff" size="small" class="diff-radio-group" @change="jumpToDiff">
-        <el-radio
-          v-for="d in difficulties"
-          :key="d.difficulty"
-          :value="d.difficulty"
-          :style="{ '--el-color-primary': d.color }"
-        >
-          {{ diffLabel(d) }}
-        </el-radio>
-      </el-radio-group>
-    </div>
 
     <div v-if="pageError" class="grid-hint is-error">
       {{ pageError }}
@@ -147,6 +182,7 @@ if (!page.value || !diff.value) {
   page.value = loc.page
 }
 
+const diffMenuOpen = ref(false)
 const pageCount = computed(() => diffPageCount(diff.value))
 
 const items = ref([])
@@ -175,6 +211,17 @@ const DIFF_I18N_KEYS = { 1: 'easy', 2: 'medium', 3: 'hard', 4: 'expert' }
 
 function diffLabel(d) {
   return t.value[DIFF_I18N_KEYS[d.difficulty]] || d.label
+}
+
+// 分段控件上的短标签（中：简/中/难/专，英：E/N/H/X），缺失时用难度名首字母
+// 下拉当前项：名称与配色都取自后端 meta
+const currentDiff = computed(() => difficulties.value.find((d) => d.difficulty === diff.value))
+const currentDiffLabel = computed(() => (currentDiff.value ? diffLabel(currentDiff.value) : ''))
+const currentDiffColor = computed(() => currentDiff.value?.color || '#3b82f6')
+
+function pickDiff(code) {
+  diffMenuOpen.value = false
+  jumpToDiff(code)
 }
 
 function jumpToDiff(code) {
@@ -209,19 +256,28 @@ function openHelp() {
 }
 .app-bar {
   display: flex;
+  flex-wrap: nowrap;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
+  gap: 5px;
+  padding: 6px 5px;
   border-radius: 14px;
   background: var(--card-bg);
   border: 1px solid var(--card-border);
 }
-.app-bar-left {
+.app-bar-brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
   min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.app-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
 }
 .logo-btn {
   width: 34px;
@@ -229,7 +285,9 @@ function openHelp() {
   padding: 0;
   border: none;
   background: transparent;
-  border-radius: 10px;
+  border-radius: 9px;
+  overflow: hidden;
+  line-height: 0;
   cursor: pointer;
   transition: transform 0.12s ease;
 }
@@ -242,9 +300,13 @@ function openHelp() {
   display: block;
 }
 .app-name {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
+  letter-spacing: -0.015em;
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .help-btn {
   width: 18px;
@@ -262,16 +324,11 @@ function openHelp() {
   align-items: center;
   justify-content: center;
 }
-.app-bar-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 .continue-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 6px 12px;
+  padding: 6px 10px;
   border: none;
   border-radius: 9999px;
   background: var(--accent);
@@ -284,6 +341,9 @@ function openHelp() {
   font-size: 9px;
 }
 .pass-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   padding: 6px 10px;
   border-radius: 9999px;
   background: var(--pill-bg);
@@ -292,23 +352,120 @@ function openHelp() {
   font-weight: 700;
   white-space: nowrap;
 }
+.pass-check {
+  color: var(--accent);
+  font-size: 9px;
+  font-weight: 900;
+}
 .pass-pill b {
   color: var(--accent);
   font-weight: 800;
 }
-.radio-bar {
-  width: 100%;
+.diff-picker {
+  position: relative;
+  flex-shrink: 0;
 }
-.diff-radio-group {
-  display: flex;
-  justify-content: flex-end;
+.diff-trigger {
+  display: inline-flex;
   align-items: center;
-  gap: 14px;
-  padding: 2px 2px;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1.5px solid var(--diff-color);
+  border-radius: 9999px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease;
 }
-.diff-radio-group :deep(.el-radio) {
-  margin-right: 0;
-  height: 24px;
+.diff-trigger:hover {
+  background: rgba(148, 163, 184, 0.16);
+}
+.diff-trigger:focus-visible {
+  outline: 2px solid var(--diff-color);
+  outline-offset: 2px;
+}
+.diff-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--diff-color);
+  flex-shrink: 0;
+}
+.diff-trigger-text {
+  white-space: nowrap;
+}
+.diff-caret {
+  font-size: 9px;
+  opacity: 0.72;
+}
+.diff-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+}
+.diff-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px;
+  border-radius: 14px;
+  background: var(--card-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+}
+.diff-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1.5px solid transparent;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.16);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.diff-option:hover {
+  background: rgba(148, 163, 184, 0.3);
+}
+.diff-option.is-active {
+  background: var(--diff-color);
+  color: #14202e;
+}
+.diff-option:focus-visible {
+  outline: 2px solid var(--diff-color);
+  outline-offset: 2px;
+}
+.diff-option-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--diff-color);
+  flex-shrink: 0;
+}
+.diff-option.is-active .diff-option-dot {
+  background: #14202e;
+}
+.diff-option-text {
+  white-space: nowrap;
+}
+.diff-option-check {
+  margin-left: 2px;
+  font-size: 10px;
+  font-weight: 900;
 }
 .grid-hint {
   font-size: 12px;

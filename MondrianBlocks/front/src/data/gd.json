@@ -1,7 +1,6 @@
 {
   "i18n": {
     "CN": {
-      "nextLevelBtn": "继续",
       "backToLevels": "返回",
       "prev": "◀ 上关",
       "next": "下关 ▶",
@@ -17,8 +16,6 @@
       "theme": "外观主题",
       "lightTheme": "☀️ 白天",
       "darkTheme": "🌙 黑夜",
-      "progressData": "进度数据 (data.json)",
-      "exportData": "导出 data.json",
       "winTitle": "🎉 关卡完成！",
       "replay": "重玩",
       "nextBtn": "下一关 ▶",
@@ -37,10 +34,10 @@
       "helpTip2Desc": "托盘里的方块点一下即可旋转；拖动时在棋盘上快速上划也能旋转",
       "helpTip3Title": "拖起棋盘上的方块 → 重新摆放",
       "helpTip3Desc": "把方块拖出棋盘即可放回托盘",
-      "helpGotIt": "我知道了"
+      "helpGotIt": "我知道了",
+      "diffFilterAria": "难度筛选"
     },
     "EN": {
-      "nextLevelBtn": "Continue",
       "backToLevels": "Back",
       "prev": "◀ Prev",
       "next": "Next ▶",
@@ -56,8 +53,6 @@
       "theme": "Theme",
       "lightTheme": "☀️ Light",
       "darkTheme": "🌙 Dark",
-      "progressData": "Progress (data.json)",
-      "exportData": "Export data.json",
       "winTitle": "🎉 Level Complete!",
       "replay": "Replay",
       "nextBtn": "Next ▶",
@@ -66,7 +61,7 @@
       "hard": "Hard",
       "expert": "Expert",
       "appName": "MondrianBlocks",
-      "continueBtn": "Continue",
+      "continueBtn": "Go",
       "passLabel": "Cleared",
       "helpTitle": "How to Play",
       "helpIntro": "Drag every block onto the board until the whole area is filled — no overlap, no gaps.",
@@ -76,7 +71,8 @@
       "helpTip2Desc": "Tap a tray block to rotate it, or flick up and down while dragging over the board",
       "helpTip3Title": "Drag a placed block to move it",
       "helpTip3Desc": "Drop it outside the board to send it back to the tray",
-      "helpGotIt": "Got it"
+      "helpGotIt": "Got it",
+      "diffFilterAria": "Difficulty filter"
     }
   },
   "themes": {
