@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smlj.mondrianblocks.mapper.ProgressMapper">
+
+    <resultMap id="recordRowMap" type="com.smlj.mondrianblocks.model.RecordRow">
+        <result column="level_id" property="levelId"/>
+        <result column="is_cleared" property="isCleared"/>
+        <result column="first_cleared_at" property="firstClearedAt"/>
+        <result column="last_cleared_at" property="lastClearedAt"/>
+        <result column="layout" property="layout"
+                typeHandler="com.smlj.mondrianblocks.support.BlockPosArrayTypeHandler"/>
+    </resultMap>
+
+    <select id="findLastAttemptLevelId" resultType="java.lang.Integer">
+        select last_attempt_level_id
+        from g_modrianblocks_user_profile
+        where user_id = #{userId}
+    </select>
+
+    <select id="findRecords" resultMap="recordRowMap">
+        select r.level_id,
+               r.is_cleared,
+               to_char(r.first_cleared_at, 'YYYY-MM-DD HH24:MI:SS') as first_cleared_at,
+               to_char(r.last_cleared_at, 'YYYY-MM-DD HH24:MI:SS') as last_cleared_at,
+               r.layout
+        from g_modrianblocks_user_level_record r
+        where r.user_id = #{userId}
+        order by r.level_id
+    </select>
+
+    <!-- layout 由 BlockPosArrayTypeHandler 编码为 block_pos[] -->
+    <insert id="upsertLevelRecord">
+        insert into g_modrianblocks_user_level_record
+            (user_id, level_id, first_cleared_at, last_cleared_at, is_cleared, update_at, layout)
+        values (#{userId}, #{levelId}, now(), now(), #{cleared}, now(),
+                #{layout, jdbcType=ARRAY, typeHandler=com.smlj.mondrianblocks.support.BlockPosArrayTypeHandler})
+        on conflict (user_id, level_id) do update set
+            is_cleared = excluded.is_cleared,
+            last_cleared_at = case when excluded.is_cleared
+                                then now()
+                                else g_modrianblocks_user_level_record.last_cleared_at end,
+            update_at = now(),
+            layout = coalesce(excluded.layout, g_modrianblocks_user_level_record.layout)
+    </insert>
+
+    <insert id="upsertProfile">
+        insert into g_modrianblocks_user_profile (user_id, last_attempt_level_id, last_update_at)
+        values (#{userId}, #{levelId}, now())
+        on conflict (user_id) do update set
+            last_attempt_level_id = excluded.last_attempt_level_id,
+            last_update_at = now()
+    </insert>
+
+</mapper>

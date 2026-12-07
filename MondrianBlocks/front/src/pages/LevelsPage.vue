@@ -14,7 +14,7 @@
       </div>
     </header>
 
-    <!-- 3 Difficulty Radio Buttons (Jump to corresponding page in full 1-2000 list) -->
+    <!-- 3 Difficulty Radio Buttons (Jump to corresponding page in full list) -->
     <div class="radio-bar">
       <el-radio-group :model-value="activeDiff" size="small" class="diff-radio-group" @change="jumpToDiff">
         <el-radio value="easy" class="diff-easy">{{ t.easy }}</el-radio>
@@ -23,7 +23,7 @@
       </el-radio-group>
     </div>
 
-    <!-- Level Preview Cards Grid (All 2000 levels paginated) -->
+    <!-- Level Preview Cards Grid -->
     <div class="level-grid">
       <button
         v-for="lv in pagedLevels"
@@ -39,16 +39,16 @@
           <span v-if="clearedSet.has(lv.l)" class="cleared-badge" aria-label="cleared">✓</span>
         </div>
 
-        <div class="mini-board">
+        <div class="mini-board" :style="{ aspectRatio: `${lv.bw} / ${lv.bh}` }">
           <div
             v-for="(blk, bIdx) in (levelStatusMap?.[String(lv.l)]?.layout || [])"
             :key="'b-' + bIdx"
             class="mini-obs"
             :style="{
-              left: `${(blk.c / 8) * 100}%`,
-              top: `${(blk.r / 8) * 100}%`,
-              width: `${(blk.w / 8) * 100}%`,
-              height: `${(blk.h / 8) * 100}%`,
+              left: `${(blk.c / lv.bw) * 100}%`,
+              top: `${(blk.r / lv.bh) * 100}%`,
+              width: `${(blk.w / lv.bw) * 100}%`,
+              height: `${(blk.h / lv.bh) * 100}%`,
               background: getPieceColor(blk.id)
             }"
           />
@@ -57,10 +57,10 @@
             :key="idx"
             class="mini-obs"
             :style="{
-              left: `${(obs[1] / 8) * 100}%`,
-              top: `${(obs[0] / 8) * 100}%`,
-              width: `${(obs[2] / 8) * 100}%`,
-              height: `${(obs[3] / 8) * 100}%`
+              left: `${(obs[1] / lv.bw) * 100}%`,
+              top: `${(obs[0] / lv.bh) * 100}%`,
+              width: `${(obs[2] / lv.bw) * 100}%`,
+              height: `${(obs[3] / lv.bh) * 100}%`
             }"
           />
         </div>
@@ -69,7 +69,7 @@
 
     <!-- Pagination (single row, prev/next + windowed page numbers) -->
     <div class="pager-wrap">
-      <LevelPager v-model="page" :total="TOTAL_LEVEL_PAGES" />
+      <LevelPager v-model="page" :total="totalPages" />
     </div>
   </div>
 </template>
@@ -78,23 +78,26 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import LevelPager from '../components/LevelPager.vue'
-import {
-  LEVEL_PAGES,
-  TOTAL_LEVEL_PAGES,
-  DIFF_START_PAGE,
-  TOTAL_LEVELS,
-  getLevelPage,
-  getDifficultyColor,
-  getPieceColor
-} from '../utils/levelGenerator'
+import { getDifficultyColor, getPieceColor } from '../utils/levelGenerator'
 import { useGameStore } from '../store/gameStore'
 
 const router = useRouter()
-const { t, currentLevelNum, clearedSet, lastAttemptedLevel, levelStatusMap, levelsPage } =
-  useGameStore()
+const {
+  t,
+  totalLevels,
+  pages,
+  totalPages,
+  diffStartPage,
+  getLevelPage,
+  currentLevelNum,
+  clearedSet,
+  lastAttemptedLevel,
+  levelStatusMap,
+  levelsPage
+} = useGameStore()
 
 const currentLevel = computed(() => currentLevelNum.value)
-const progressText = computed(() => `${clearedSet.value.size}/${TOTAL_LEVELS}`)
+const progressText = computed(() => `${clearedSet.value.size}/${totalLevels.value}`)
 
 const continueTarget = computed(() => {
   const cleared = clearedSet.value
@@ -104,7 +107,7 @@ const continueTarget = computed(() => {
   }
   if (cleared.size > 0) {
     const maxCleared = Math.max(...cleared)
-    return Math.min(TOTAL_LEVELS, maxCleared + 1)
+    return Math.min(totalLevels.value, maxCleared + 1)
   }
   return 1
 })
@@ -116,14 +119,14 @@ if (!page.value) {
 }
 
 const pagedLevels = computed(() => {
-  const safePage = Math.min(Math.max(1, page.value), TOTAL_LEVEL_PAGES)
-  return LEVEL_PAGES[safePage - 1] || []
+  const safePage = Math.min(Math.max(1, page.value), Math.max(1, totalPages.value))
+  return pages.value[safePage - 1] || []
 })
 
 const activeDiff = computed(() => pagedLevels.value[0]?.d || 'easy')
 
 function jumpToDiff(diff) {
-  page.value = DIFF_START_PAGE[diff] || 1
+  page.value = diffStartPage.value[diff] || 1
 }
 
 function openLevel(levelNum) {

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smlj.mondrianblocks.mapper.LevelMapper">
+
+    <!-- fixed / dynamic 是 block_pos[]，交给 BlockPosArrayTypeHandler 解析 -->
+    <resultMap id="levelRowMap" type="com.smlj.mondrianblocks.model.LevelRow">
+        <id column="id" property="id"/>
+        <result column="difficulty" property="difficulty"/>
+        <result column="board_w" property="boardW"/>
+        <result column="board_h" property="boardH"/>
+        <result column="fixed" property="fixed"
+                typeHandler="com.smlj.mondrianblocks.support.BlockPosArrayTypeHandler"/>
+        <result column="dynamic" property="dynamic"
+                typeHandler="com.smlj.mondrianblocks.support.BlockPosArrayTypeHandler"/>
+    </resultMap>
+
+    <select id="findAll" resultMap="levelRowMap">
+        select l.id,
+               l.difficulty,
+               b.w as board_w,
+               b.h as board_h,
+               l.fixed,
+               l.dynamic
+        from g_modrianblocks_levels l
+                 join g_modrianblocks_board b on b.id = l.board_id
+        order by l.id
+    </select>
+
+    <!-- map-underscore-to-camel-case=false，列名与属性名必须显式对齐 -->
+    <resultMap id="blockInfoMap" type="com.smlj.mondrianblocks.model.BlockInfo">
+        <id column="id" property="id"/>
+        <result column="w" property="w"/>
+        <result column="h" property="h"/>
+        <result column="color" property="color"/>
+    </resultMap>
+
+    <select id="findBlocks" resultMap="blockInfoMap">
+        select id, w, h, color
+        from g_modrianblocks_block
+        order by id
+    </select>
+
+    <select id="ping" resultType="java.lang.Integer">
+        select 1
+    </select>
+
+</mapper>

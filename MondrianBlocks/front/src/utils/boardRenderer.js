@@ -1,5 +1,3 @@
-import { GRID_SIZE } from './levelGenerator'
-
 /**
  * Draw a rounded rectangle path on the given 2D context.
  */
@@ -65,28 +63,32 @@ export function drawBlockRect(ctx, x, y, wCells, hCells, cellSize, color, alpha 
 
 /**
  * Render static board background, dashed grid lines, outer frame, and obstacles into a cached canvas.
+ * 棋盘尺寸由调用方按关卡配置传入（cols × rows），格子始终为正方形（cell）。
  */
-export function drawStaticBoardLayer(ctx, size, cell, obstacles, theme) {
-  ctx.clearRect(0, 0, size, size)
+export function drawStaticBoardLayer(ctx, width, height, cell, cols, rows, obstacles, theme) {
+  ctx.clearRect(0, 0, width, height)
   ctx.fillStyle = theme.boardBg
-  ctx.fillRect(0, 0, size, size)
+  ctx.fillRect(0, 0, width, height)
 
   ctx.save()
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)'
   ctx.lineWidth = 1.5
   ctx.setLineDash([4, 4])
-  for (let i = 1; i < GRID_SIZE; i++) {
-    const p = i * cell
+  for (let i = 1; i < cols; i++) {
+    const x = i * cell
     ctx.beginPath()
-    ctx.moveTo(p, 0)
-    ctx.lineTo(p, size)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.moveTo(0, p)
-    ctx.lineTo(size, p)
+    ctx.moveTo(x, 0)
+    ctx.lineTo(x, height)
     ctx.stroke()
   }
-  drawRoundedRect(ctx, 0.75, 0.75, size - 1.5, size - 1.5, 9.5)
+  for (let i = 1; i < rows; i++) {
+    const y = i * cell
+    ctx.beginPath()
+    ctx.moveTo(0, y)
+    ctx.lineTo(width, y)
+    ctx.stroke()
+  }
+  drawRoundedRect(ctx, 0.75, 0.75, width - 1.5, height - 1.5, 9.5)
   ctx.stroke()
   ctx.restore()
 
@@ -99,10 +101,10 @@ export function drawStaticBoardLayer(ctx, size, cell, obstacles, theme) {
 /**
  * Render the live board using the cached static layer plus placed pieces and drag preview.
  */
-export function drawDynamicBoardLayer(ctx, staticCanvas, size, cell, pieces, drag) {
-  ctx.clearRect(0, 0, size, size)
+export function drawDynamicBoardLayer(ctx, staticCanvas, width, height, cell, pieces, drag) {
+  ctx.clearRect(0, 0, width, height)
   if (staticCanvas) {
-    ctx.drawImage(staticCanvas, 0, 0, size, size)
+    ctx.drawImage(staticCanvas, 0, 0, width, height)
   }
 
   const draggedId = drag && drag.isDragging ? drag.piece.id : null

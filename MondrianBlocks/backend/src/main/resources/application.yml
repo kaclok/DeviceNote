@@ -1,0 +1,28 @@
+server:
+  port: ${PORT:3001}
+
+spring:
+  application:
+    name: mondrianblocks-backend
+  datasource:
+    # lc_messages=C 让服务器用英文返回错误信息，避免中文 locale 在不同编码下乱码
+    url: jdbc:postgresql://10.8.54.24:5432/game
+    username: postgres
+    password: root
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 3000
+      # 数据库不可用时不要拖垮应用启动，交给 /api/health 报错
+      initialization-fail-timeout: -1
+
+mybatis:
+  # SQL 统一放 XML，接口里只留方法签名
+  mapper-locations: classpath:mapper/*.xml
+  configuration:
+    # 不做下划线 -> 驼峰自动转换，所有列名必须在 resultMap 或 SQL 别名里显式对齐
+    map-underscore-to-camel-case: false
+
+logging:
+  level:
+    com.smlj.mondrianblocks: info

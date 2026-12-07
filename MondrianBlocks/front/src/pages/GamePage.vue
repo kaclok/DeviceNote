@@ -49,7 +49,7 @@
     </section>
 
     <!-- 8x8 Board -->
-    <main ref="boardWrapRef" class="board-wrap">
+    <main ref="boardWrapRef" class="board-wrap" :style="{ aspectRatio: `${boardCols} / ${boardRows}` }">
       <canvas
         ref="boardCanvasRef"
         class="board-canvas"
@@ -94,7 +94,7 @@
         <div class="win-footer">
           <el-button @click="loadLevel(levelNum, true)">{{ t.replay }}</el-button>
           <el-button
-            v-if="levelNum < totalLevels"
+            v-if="levelNum < maxLevelId"
             type="success"
             @click="goLevel(levelNum + 1)"
           >
@@ -109,14 +109,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
-import {
-  GRID_SIZE,
-  TOTAL_LEVELS,
-  DIFF_BOUNDS,
-  getLevel,
-  getDifficultyColor,
-  playTone
-} from '../utils/levelGenerator'
+import { getDifficultyColor, playTone } from '../utils/levelGenerator'
 import {
   drawBlockRect,
   drawStaticBoardLayer,
@@ -134,23 +127,29 @@ const {
   t,
   darkTheme,
   activeTheme,
-  clearedLevels,
   clearedSet,
-  lastAttemptedLevel,
   levelStatusMap,
+  totalLevels,
+  maxLevelId,
+  diffBounds,
+  getLevel,
   rememberLevel,
-  persistProgress
+  saveLevelProgress
 } = useGameStore()
-
-const totalLevels = TOTAL_LEVELS
 
 const levelNum = computed(() => {
   const n = parseInt(props.num, 10)
   if (!Number.isFinite(n)) return 1
-  return Math.max(1, Math.min(TOTAL_LEVELS, n))
+  return Math.max(1, Math.min(maxLevelId.value, n))
 })
 
-const levelData = ref(getLevel(levelNum.value))
+const levelData = ref(
+  getLevel(levelNum.value) || { levelNum: 0, diff: 'easy', board: { w: 8, h: 8 }, obstacles: [], pieces: [] }
+)
+
+// 棋盘列数/行数完全由后端关卡配置决定（g_modrianblocks_board.w/h）
+const boardCols = computed(() => levelData.value.board?.w || 8)
+const boardRows = computed(() => levelData.value.board?.h || 8)
 const selectedPieceId = ref(null)
 const winVisible = ref(false)
 
@@ -165,7 +164,8 @@ let drag = null
 let dragRafId = 0
 let winTimers = []
 let cachedDpr = 1
-let cachedBoardSize = 320
+let cachedBoardW = 320
+let cachedBoardH = 320
 let cachedCell = 40
 let cachedBoardRect = { left: 0, top: 0, right: 320, bottom: 320, width: 320, height: 320 }
 let staticBoardCanvas = null
@@ -177,13 +177,13 @@ function setThumbCanvasRef(id, el) {
 
 const diffColor = computed(() => getDifficultyColor(levelData.value.diff))
 const isFirstInDiff = computed(
-  () => levelNum.value <= (DIFF_BOUNDS[levelData.value.diff]?.first ?? 1)
+  () => levelNum.value <= (diffBounds.value[levelData.value.diff]?.first ?? 1)
 )
 const isLastInDiff = computed(
-  () => levelNum.value >= (DIFF_BOUNDS[levelData.value.diff]?.last ?? TOTAL_LEVELS)
+  () => levelNum.value >= (diffBounds.value[levelData.value.diff]?.last ?? maxLevelId.value)
 )
 const isCurrentCleared = computed(() => clearedSet.value.has(levelNum.value))
-const progressText = computed(() => `${clearedSet.value.size}/${TOTAL_LEVELS}`)
+const progressText = computed(() => `${clearedSet.value.size}/${totalLevels.value}`)
 const allPlaced = computed(() => levelData.value.pieces.every((p) => p.placed))
 
 function clearWinTimers() {
@@ -198,7 +198,7 @@ function goBackToLevels() {
 }
 
 function goLevel(target) {
-  const next = Math.max(1, Math.min(TOTAL_LEVELS, target))
+  const next = Math.max(1, Math.min(maxLevelId.value, target))
   if (next === levelNum.value) {
     loadLevel(next, false)
     return
@@ -212,15 +212,17 @@ function loadLevel(num, forceFresh = false) {
   drag = null
   if (dragOverlayRef.value) dragOverlayRef.value.style.display = 'none'
 
-  const target = Math.max(1, Math.min(TOTAL_LEVELS, num))
+  const target = Math.max(1, Math.min(maxLevelId.value, num))
   rememberLevel(target)
-  lastAttemptedLevel.value = target
-  persistProgress(false)
 
   const nextLevel = getLevel(target)
+  if (!nextLevel) {
+    console.error('[level] 关卡数据缺失:', target)
+    return
+  }
   levelData.value = nextLevel
 
-  boardGrid = Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(null))
+  boardGrid = Array.from({ length: boardRows.value }, () => Array(boardCols.value).fill(null))
   for (const obs of nextLevel.obstacles) {
     for (let dr = 0; dr < obs.h; dr++) {
       const row = boardGrid[obs.r + dr]
@@ -251,7 +253,7 @@ function loadLevel(num, forceFresh = false) {
 }
 
 function canPlaceRect(r, c, w, h, ignorePieceId = null) {
-  if (r < 0 || c < 0 || r + h > GRID_SIZE || c + w > GRID_SIZE) return false
+  if (r < 0 || c < 0 || r + h > boardRows.value || c + w > boardCols.value) return false
   for (let dr = 0; dr < h; dr++) {
     const row = boardGrid[r + dr]
     for (let dc = 0; dc < w; dc++) {
@@ -332,20 +334,15 @@ function useHint() {
 
 function checkWin() {
   if (!levelData.value.pieces.every((p) => p.placed)) return
-  if (!clearedSet.value.has(levelNum.value)) {
-    clearedLevels.value = [...clearedLevels.value, levelNum.value]
-  }
-  levelStatusMap.value[String(levelNum.value)] = {
-    cleared: true,
-    layout: levelData.value.pieces.map((p) => ({
-      id: p.id,
-      r: p.boardR,
-      c: p.boardC,
-      w: p.w,
-      h: p.h
-    }))
-  }
-  persistProgress(true)
+
+  const layout = levelData.value.pieces.map((p) => ({
+    id: p.blockId,
+    r: p.boardR,
+    c: p.boardC,
+    rot: p.w !== p.baseW
+  }))
+  saveLevelProgress(levelNum.value, layout)
+
   playTone(523, 0.12, 'sine', 659)
   winTimers.push(setTimeout(() => playTone(659, 0.16, 'sine', 880), 110))
   winTimers.push(
@@ -372,11 +369,20 @@ function rebuildStaticBoard() {
   if (!staticBoardCanvas) {
     staticBoardCanvas = document.createElement('canvas')
   }
-  staticBoardCanvas.width = cachedBoardSize * cachedDpr
-  staticBoardCanvas.height = cachedBoardSize * cachedDpr
+  staticBoardCanvas.width = Math.round(cachedBoardW * cachedDpr)
+  staticBoardCanvas.height = Math.round(cachedBoardH * cachedDpr)
   const sctx = staticBoardCanvas.getContext('2d')
   sctx.setTransform(cachedDpr, 0, 0, cachedDpr, 0, 0)
-  drawStaticBoardLayer(sctx, cachedBoardSize, cachedCell, levelData.value.obstacles, activeTheme.value)
+  drawStaticBoardLayer(
+    sctx,
+    cachedBoardW,
+    cachedBoardH,
+    cachedCell,
+    boardCols.value,
+    boardRows.value,
+    levelData.value.obstacles,
+    activeTheme.value
+  )
 }
 
 function drawBoard() {
@@ -386,7 +392,8 @@ function drawBoard() {
   drawDynamicBoardLayer(
     ctx,
     staticBoardCanvas,
-    cachedBoardSize,
+    cachedBoardW,
+    cachedBoardH,
     cachedCell,
     levelData.value.pieces,
     drag
@@ -434,12 +441,12 @@ function computeDragPlacement(activeDrag) {
   const left = activeDrag.curX - w / 2
   const top = activeDrag.curY - h / 2 - touchOffset
 
-  const scaleX = cachedBoardRect.width / (cachedCell * GRID_SIZE)
-  const scaleY = cachedBoardRect.height / (cachedCell * GRID_SIZE)
+  const scaleX = cachedBoardRect.width / (cachedCell * boardCols.value)
+  const scaleY = cachedBoardRect.height / (cachedCell * boardRows.value)
   const hoverC = Math.round((left - cachedBoardRect.left) / (cachedCell * scaleX))
   const hoverR = Math.round((top - cachedBoardRect.top) / (cachedCell * scaleY))
 
-  if (hoverC >= -1 && hoverC <= GRID_SIZE && hoverR >= -1 && hoverR <= GRID_SIZE) {
+  if (hoverC >= -1 && hoverC <= boardCols.value && hoverR >= -1 && hoverR <= boardRows.value) {
     activeDrag.hoverR = hoverR
     activeDrag.hoverC = hoverC
     activeDrag.valid = canPlaceRect(hoverR, hoverC, activeDrag.piece.w, activeDrag.piece.h, activeDrag.piece.id)
@@ -491,14 +498,19 @@ function resizeAll() {
   if (!boardWrapRef.value || !boardCanvasRef.value) return
   const dpr = window.devicePixelRatio || 1
   const rect = boardWrapRef.value.getBoundingClientRect()
-  const size = Math.max(200, Math.floor(rect.width))
+  const cols = boardCols.value
+  const rows = boardRows.value
+  const cssW = Math.max(160, Math.floor(rect.width))
+  const cell = cssW / cols
+  const cssH = cell * rows
 
   cachedDpr = dpr
-  cachedBoardSize = size
-  cachedCell = size / GRID_SIZE
+  cachedBoardW = cssW
+  cachedBoardH = cssH
+  cachedCell = cell
 
-  boardCanvasRef.value.width = size * dpr
-  boardCanvasRef.value.height = size * dpr
+  boardCanvasRef.value.width = Math.round(cssW * dpr)
+  boardCanvasRef.value.height = Math.round(cssH * dpr)
   boardCanvasRef.value.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0)
   syncBoardRect()
   rebuildStaticBoard()
@@ -549,7 +561,7 @@ function onBoardPointerDown(e) {
   syncBoardRect()
   const col = Math.floor((e.clientX - cachedBoardRect.left) / cachedCell)
   const row = Math.floor((e.clientY - cachedBoardRect.top) / cachedCell)
-  if (row < 0 || row >= GRID_SIZE || col < 0 || col >= GRID_SIZE) return
+  if (row < 0 || row >= boardRows.value || col < 0 || col >= boardCols.value) return
   const occ = boardGrid[row][col]
   if (typeof occ !== 'number') return
   const piece = levelData.value.pieces.find((p) => p.id === occ)
