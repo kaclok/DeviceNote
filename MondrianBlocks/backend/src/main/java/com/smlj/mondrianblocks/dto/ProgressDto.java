@@ -1,5 +1,6 @@
 package com.smlj.mondrianblocks.dto;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 public record ProgressDto(
@@ -9,8 +10,8 @@ public record ProgressDto(
         public record LevelRecord(
                         int levelId,
                         boolean cleared,
-                        String firstClearedAt,
-                        String lastClearedAt,
+                        LocalDateTime firstClearedAt,
+                        LocalDateTime lastClearedAt,
                         List<LayoutBlock> layout) {
         }
 

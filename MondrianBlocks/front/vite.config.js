@@ -8,7 +8,7 @@ export default defineConfig({
     proxy: {
       // 前端 /api/* 转发到 backend，避免跨域与 CORS 配置
       '/api': {
-        target: process.env.API_TARGET || 'http://localhost:3001',
+        target: process.env.API_TARGET || 'http://localhost:7096',
         changeOrigin: true
       }
     }

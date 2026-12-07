@@ -17,16 +17,22 @@
     <!-- 3 Difficulty Radio Buttons (Jump to corresponding page in full list) -->
     <div class="radio-bar">
       <el-radio-group :model-value="activeDiff" size="small" class="diff-radio-group" @change="jumpToDiff">
-        <el-radio value="easy" class="diff-easy">{{ t.easy }}</el-radio>
-        <el-radio value="medium" class="diff-medium">{{ t.medium }}</el-radio>
-        <el-radio value="hard" class="diff-hard">{{ t.hard }}</el-radio>
+        <el-radio :value="1" class="diff-1">{{ t.easy }}</el-radio>
+        <el-radio :value="2" class="diff-2">{{ t.medium }}</el-radio>
+        <el-radio :value="3" class="diff-3">{{ t.hard }}</el-radio>
       </el-radio-group>
     </div>
+
+    <div v-if="pageError" class="grid-hint is-error">
+      {{ pageError }}
+      <button type="button" class="grid-retry" @click="loadPage(page)">重试</button>
+    </div>
+    <div v-else-if="loading" class="grid-hint">加载中…</div>
 
     <!-- Level Preview Cards Grid -->
     <div class="level-grid">
       <button
-        v-for="lv in pagedLevels"
+        v-for="lv in items"
         :key="lv.l"
         type="button"
         :class="['level-card', { 'is-current': lv.l === currentLevel }]"
@@ -49,7 +55,7 @@
               top: `${(blk.r / lv.bh) * 100}%`,
               width: `${(blk.w / lv.bw) * 100}%`,
               height: `${(blk.h / lv.bh) * 100}%`,
-              background: getPieceColor(blk.id)
+              background: blk.color
             }"
           />
           <div
@@ -75,17 +81,16 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import LevelPager from '../components/LevelPager.vue'
-import { getDifficultyColor, getPieceColor } from '../utils/levelGenerator'
+import { getDifficultyColor } from '../utils/levelGenerator'
 import { useGameStore } from '../store/gameStore'
 
 const router = useRouter()
 const {
   t,
   totalLevels,
-  pages,
   totalPages,
   diffStartPage,
   getLevelPage,
@@ -93,7 +98,8 @@ const {
   clearedSet,
   lastAttemptedLevel,
   levelStatusMap,
-  levelsPage
+  levelsPage,
+  fetchPage
 } = useGameStore()
 
 const currentLevel = computed(() => currentLevelNum.value)
@@ -118,12 +124,29 @@ if (!page.value) {
   page.value = getLevelPage(continueTarget.value)
 }
 
-const pagedLevels = computed(() => {
-  const safePage = Math.min(Math.max(1, page.value), Math.max(1, totalPages.value))
-  return pages.value[safePage - 1] || []
-})
+// 当前页数据：按页向后端请求，翻页即拉取
+const items = ref([])
+const loading = ref(false)
+const pageError = ref('')
+let seq = 0
 
-const activeDiff = computed(() => pagedLevels.value[0]?.d || 'easy')
+async function loadPage(p) {
+  const mySeq = ++seq
+  loading.value = true
+  pageError.value = ''
+  try {
+    const raws = await fetchPage(p)
+    if (mySeq === seq) items.value = raws
+  } catch (err) {
+    if (mySeq === seq) pageError.value = err?.message || '加载失败'
+  } finally {
+    if (mySeq === seq) loading.value = false
+  }
+}
+
+watch(page, (p) => loadPage(p), { immediate: true })
+
+const activeDiff = computed(() => items.value[0]?.d || 1)
 
 function jumpToDiff(diff) {
   page.value = diffStartPage.value[diff] || 1
@@ -177,9 +200,30 @@ function openSettings() {
   margin-right: 0;
   height: 24px;
 }
-.diff-easy { --el-color-primary: #10b981; }
-.diff-medium { --el-color-primary: #f59e0b; }
-.diff-hard { --el-color-primary: #ef4444; }
+.diff-1 { --el-color-primary: #10b981; }
+.diff-2 { --el-color-primary: #f59e0b; }
+.diff-3 { --el-color-primary: #ef4444; }
+.grid-hint {
+  font-size: 12px;
+  opacity: 0.75;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 16px;
+}
+.grid-hint.is-error {
+  color: #ef4444;
+  opacity: 1;
+}
+.grid-retry {
+  border: none;
+  background: transparent;
+  color: #3b82f6;
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 0;
+}
 .level-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

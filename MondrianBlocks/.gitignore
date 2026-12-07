@@ -1,5 +1,3 @@
-# 本地环境变量（含数据库密码），不要提交
-backend/.env
-
 # 构建产物
 front/dist/
+backend/target/

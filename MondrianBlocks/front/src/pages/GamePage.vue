@@ -48,7 +48,7 @@
       </div>
     </section>
 
-    <!-- 8x8 Board -->
+    <!-- Board (cols x rows come from backend) -->
     <main ref="boardWrapRef" class="board-wrap" :style="{ aspectRatio: `${boardCols} / ${boardRows}` }">
       <canvas
         ref="boardCanvasRef"
@@ -56,6 +56,8 @@
         @pointerdown="onBoardPointerDown"
         @contextmenu.prevent
       />
+      <div v-if="levelLoading" class="board-cover">加载关卡…</div>
+      <div v-else-if="levelError" class="board-cover is-error">{{ levelError }}</div>
     </main>
 
     <!-- Available Blocks (4x2 Grid, Fixed Order) -->
@@ -133,6 +135,7 @@ const {
   maxLevelId,
   diffBounds,
   getLevel,
+  fetchLevel,
   rememberLevel,
   saveLevelProgress
 } = useGameStore()
@@ -144,7 +147,7 @@ const levelNum = computed(() => {
 })
 
 const levelData = ref(
-  getLevel(levelNum.value) || { levelNum: 0, diff: 'easy', board: { w: 8, h: 8 }, obstacles: [], pieces: [] }
+  getLevel(levelNum.value) || { levelNum: 0, diff: 1, board: { w: 8, h: 8 }, obstacles: [], pieces: [] }
 )
 
 // 棋盘列数/行数完全由后端关卡配置决定（g_modrianblocks_board.w/h）
@@ -152,6 +155,8 @@ const boardCols = computed(() => levelData.value.board?.w || 8)
 const boardRows = computed(() => levelData.value.board?.h || 8)
 const selectedPieceId = ref(null)
 const winVisible = ref(false)
+const levelLoading = ref(false)
+const levelError = ref('')
 
 const boardWrapRef = ref(null)
 const boardCanvasRef = ref(null)
@@ -206,20 +211,32 @@ function goLevel(target) {
   router.replace(`/level/${next}`)
 }
 
-function loadLevel(num, forceFresh = false) {
+async function loadLevel(num, forceFresh = false) {
   clearWinTimers()
   cancelDragFrame()
   drag = null
   if (dragOverlayRef.value) dragOverlayRef.value.style.display = 'none'
 
   const target = Math.max(1, Math.min(maxLevelId.value, num))
-  rememberLevel(target)
+  levelLoading.value = true
+  levelError.value = ''
 
-  const nextLevel = getLevel(target)
+  let nextLevel = null
+  try {
+    // 缓存命中则同步返回；否则走 GET /levels/{id}
+    nextLevel = await fetchLevel(target)
+  } catch (err) {
+    levelError.value = err?.message || '关卡加载失败'
+  } finally {
+    levelLoading.value = false
+  }
+
   if (!nextLevel) {
-    console.error('[level] 关卡数据缺失:', target)
+    if (!levelError.value) levelError.value = `关卡 ${target} 不存在`
     return
   }
+
+  rememberLevel(target)
   levelData.value = nextLevel
 
   boardGrid = Array.from({ length: boardRows.value }, () => Array(boardCols.value).fill(null))
@@ -861,6 +878,24 @@ onBeforeUnmount(() => {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.board-cover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--pill-text);
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(1px);
+}
+
+.board-cover.is-error {
+  color: #fecaca;
+  background: rgba(127, 29, 29, 0.55);
 }
 
 .tray-section {

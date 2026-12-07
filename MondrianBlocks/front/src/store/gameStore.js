@@ -1,15 +1,13 @@
 import { computed, ref } from 'vue'
 import gdConfig from '../data/gd.json'
 import { ApiX } from '../api/ApiX.js'
-import { LEVEL_PAGE_SIZE, PIECE_BORDER_COLOR } from '../utils/levelGenerator'
+import { PIECE_BORDER_COLOR } from '../utils/levelGenerator'
 
 // ---- 仅 UI 偏好存本地；关卡与进度全部来自数据库 ----
 const STORAGE_THEME_KEY = 'bp8x8_rect_theme_v1'
 const STORAGE_LANG_KEY = 'bp8x8_rect_lang_v1'
 const STORAGE_LEVEL_KEY = 'bp8x8_rect_level_v1'
 const STORAGE_USER_KEY = 'bp8x8_user_id'
-
-const DIFF_KEYS = ['easy', 'medium', 'hard']
 
 function loadStr(key, fallback) {
   try {
@@ -43,10 +41,21 @@ const darkTheme = ref(loadBool(STORAGE_THEME_KEY, false))
 const bootState = ref('idle') // idle | loading | ready | error
 const bootError = ref('')
 
-const levels = ref([])        // [{ l, d, o, fixed, dynamic }]
-const levelIndex = new Map()  // levelId -> raw level
-const levelToPage = new Map() // levelId -> page
-const pageMeta = ref({ pages: [], start: {}, bounds: {} })
+// 元信息（首屏一次）：总关卡数、页数、难度区间与起始页、块字典
+const meta = ref({
+  totalLevels: 0,
+  pageSize: 16,
+  totalPages: 0,
+  maxLevelId: 1,
+  difficulties: [],
+  blocks: []
+})
+
+const blockDict = new Map()    // blockId -> { w, h, color }
+const pageCache = new Map()    // page -> raw level[]
+const levelCache = new Map()   // levelId -> built level
+const pendingPages = new Map()
+const pendingLevels = new Map()
 
 const clearedLevels = ref([])
 const lastAttemptedLevel = ref(null)
@@ -69,15 +78,19 @@ const themeVars = computed(() => ({
   color: activeTheme.value.textColor
 }))
 
-const totalLevels = computed(() => levels.value.length)
-// 关卡号上界（关卡号可能不连续，不能用"数量"当上界）
-const maxLevelId = computed(() =>
-  levels.value.length ? levels.value[levels.value.length - 1].l : 1
-)
-const pages = computed(() => pageMeta.value.pages)
-const totalPages = computed(() => pageMeta.value.pages.length)
-const diffStartPage = computed(() => pageMeta.value.start)
-const diffBounds = computed(() => pageMeta.value.bounds)
+const totalLevels = computed(() => meta.value.totalLevels)
+const totalPages = computed(() => meta.value.totalPages)
+const maxLevelId = computed(() => meta.value.maxLevelId)
+const diffStartPage = computed(() => {
+  const out = {}
+  for (const d of meta.value.difficulties) out[d.difficulty] = d.startPage
+  return out
+})
+const diffBounds = computed(() => {
+  const out = {}
+  for (const d of meta.value.difficulties) out[d.difficulty] = { first: d.first, last: d.last }
+  return out
+})
 const clearedSet = computed(() => new Set(clearedLevels.value))
 
 function applyBodyTheme() {
@@ -95,85 +108,34 @@ function setTheme(val) {
   applyBodyTheme()
 }
 
-// ---- 数据装配 ----
-function applyLevels(list) {
-  const raw = list.map((it) => ({
-    l: it.id,
-    d: it.difficulty,
-    // 棋盘尺寸同样来自后端（g_modrianblocks_board）
-    bw: it.boardW || 8,
-    bh: it.boardH || 8,
+// ---- 关卡装配 ----
+function applyMeta(m) {
+  meta.value = {
+    totalLevels: m?.totalLevels || 0,
+    pageSize: m?.pageSize || 16,
+    totalPages: m?.totalPages || 0,
+    maxLevelId: m?.maxLevelId || 1,
+    difficulties: m?.difficulties || [],
+    blocks: m?.blocks || []
+  }
+  blockDict.clear()
+  for (const b of meta.value.blocks) blockDict.set(b.id, b)
+}
+
+function toRaw(dto) {
+  return {
+    l: dto.id,
+    d: dto.difficulty,
+    bw: dto.boardW || 8,
+    bh: dto.boardH || 8,
     // 总览缩略图用 [r, c, w, h]；rot 时宽高互换
-    o: (it.fixed || []).map((f) => [f.r, f.c, f.rot ? f.h : f.w, f.rot ? f.w : f.h]),
-    fixed: it.fixed || [],
-    dynamic: it.dynamic || []
-  }))
-
-  levels.value = raw
-  levelIndex.clear()
-  levelToPage.clear()
-  for (const lv of raw) levelIndex.set(lv.l, lv)
-
-  const pgs = []
-  const start = {}
-  const bounds = {}
-  for (const key of DIFF_KEYS) {
-    start[key] = pgs.length + 1
-    const group = raw.filter((lv) => lv.d === key)
-    if (group.length) {
-      bounds[key] = { first: group[0].l, last: group[group.length - 1].l }
-    }
-    for (let i = 0; i < group.length; i += LEVEL_PAGE_SIZE) {
-      const slice = group.slice(i, i + LEVEL_PAGE_SIZE)
-      const pageNo = pgs.length + 1
-      pgs.push(slice)
-      for (const lv of slice) levelToPage.set(lv.l, pageNo)
-    }
+    o: (dto.fixed || []).map((f) => [f.r, f.c, f.rot ? f.h : f.w, f.rot ? f.w : f.h]),
+    fixed: dto.fixed || [],
+    dynamic: dto.dynamic || []
   }
-  pageMeta.value = { pages: pgs, start, bounds }
 }
 
-function toThumbLayout(levelId, blocks) {
-  const lv = levelIndex.get(levelId)
-  if (!lv || !Array.isArray(blocks)) return []
-  const out = []
-  for (const b of blocks) {
-    const idx = lv.dynamic.findIndex((d) => d.blockId === b.id)
-    if (idx < 0) continue
-    const d = lv.dynamic[idx]
-    out.push({
-      id: idx + 1,
-      r: b.r,
-      c: b.c,
-      w: b.rot ? d.h : d.w,
-      h: b.rot ? d.w : d.h
-    })
-  }
-  return out
-}
-
-function applyProgress(prog) {
-  lastAttemptedLevel.value = prog?.lastAttemptLevelId ?? null
-  const records = Array.isArray(prog?.records) ? prog.records : []
-  clearedLevels.value = records.filter((r) => r.cleared).map((r) => r.levelId).sort((a, b) => a - b)
-  const map = {}
-  for (const r of records) {
-    if (!r.cleared) continue
-    map[String(r.levelId)] = { cleared: true, layout: toThumbLayout(r.levelId, r.layout) }
-  }
-  levelStatusMap.value = map
-  if (lastAttemptedLevel.value) currentLevelNum.value = lastAttemptedLevel.value
-}
-
-function getLevelPage(levelNum) {
-  return levelToPage.get(levelNum) || 1
-}
-
-// 关卡由接口数据构造，返回结构保持与旧版 getLevel 一致
-function getLevel(levelNum) {
-  const raw = levelIndex.get(levelNum)
-  if (!raw) return null
-
+function buildLevel(raw) {
   const obstacles = raw.fixed.map((f) => ({
     r: f.r,
     c: f.c,
@@ -199,7 +161,94 @@ function getLevel(levelNum) {
     boardC: null
   }))
 
-  return { levelNum, diff: raw.d, board: { w: raw.bw, h: raw.bh }, obstacles, pieces }
+  return { levelNum: raw.l, diff: raw.d, board: { w: raw.bw, h: raw.bh }, obstacles, pieces }
+}
+
+function cacheRaw(raw) {
+  if (!levelCache.has(raw.l)) levelCache.set(raw.l, buildLevel(raw))
+}
+
+// 同步取：命中返回，未命中返回 null（页面据此显示加载态）
+function getLevel(levelId) {
+  return levelCache.get(levelId) || null
+}
+
+async function fetchLevel(levelId) {
+  if (levelCache.has(levelId)) return levelCache.get(levelId)
+  if (pendingLevels.has(levelId)) return pendingLevels.get(levelId)
+
+  const task = ApiX.getLevel(levelId)
+    .then((dto) => {
+      const raw = toRaw(dto)
+      cacheRaw(raw)
+      return levelCache.get(levelId) || null
+    })
+    .finally(() => pendingLevels.delete(levelId))
+
+  pendingLevels.set(levelId, task)
+  return task
+}
+
+async function fetchPage(page) {
+  const safePage = Math.max(1, page)
+  if (pageCache.has(safePage)) return pageCache.get(safePage)
+  if (pendingPages.has(safePage)) return pendingPages.get(safePage)
+
+  const task = ApiX.getLevelPage(safePage, meta.value.pageSize || 16)
+    .then((res) => {
+      const raws = (res?.list || []).map(toRaw)
+      for (const raw of raws) cacheRaw(raw)
+      pageCache.set(safePage, raws)
+      return raws
+    })
+    .finally(() => pendingPages.delete(safePage))
+
+  pendingPages.set(safePage, task)
+  return task
+}
+
+// 页码换算：依赖“同一难度内关卡号连续”，区间与起始页都来自后端 meta
+function getLevelPage(levelId) {
+  const size = meta.value.pageSize || 16
+  for (const d of meta.value.difficulties) {
+    if (levelId >= d.first && levelId <= d.last) {
+      return d.startPage + Math.floor((levelId - d.first) / size)
+    }
+  }
+  return 1
+}
+
+// ---- 进度 ----
+function toThumbLayout(blocks) {
+  if (!Array.isArray(blocks)) return []
+  const out = []
+  for (const b of blocks) {
+    const dict = blockDict.get(b.id)
+    if (!dict) continue
+    out.push({
+      id: b.id,
+      color: dict.color,
+      r: b.r,
+      c: b.c,
+      w: b.rot ? dict.h : dict.w,
+      h: b.rot ? dict.w : dict.h
+    })
+  }
+  return out
+}
+
+function applyProgress(prog) {
+  lastAttemptedLevel.value = prog?.lastAttemptLevelId ?? null
+  const records = Array.isArray(prog?.records) ? prog.records : []
+  clearedLevels.value = records.filter((r) => r.cleared).map((r) => r.levelId).sort((a, b) => a - b)
+
+  const map = {}
+  for (const r of records) {
+    if (!r.cleared) continue
+    map[String(r.levelId)] = { cleared: true, layout: toThumbLayout(r.layout) }
+  }
+  levelStatusMap.value = map
+  if (lastAttemptedLevel.value) currentLevelNum.value = lastAttemptedLevel.value
 }
 
 // ---- 写回数据库（乐观更新；失败只记录日志，不回滚本地，避免进度倒退） ----
@@ -209,7 +258,7 @@ async function saveLevelProgress(levelId, layout) {
   }
   levelStatusMap.value[String(levelId)] = {
     cleared: true,
-    layout: toThumbLayout(levelId, layout)
+    layout: toThumbLayout(layout)
   }
   try {
     await ApiX.saveLevelRecord(userId.value, { levelId, cleared: true, layout })
@@ -251,11 +300,11 @@ async function boot() {
   bootState.value = 'loading'
   bootError.value = ''
   try {
-    const [levelList, prog] = await Promise.all([
-      ApiX.getLevels(),
+    const [metaData, prog] = await Promise.all([
+      ApiX.getLevelMeta(),
       ApiX.getProgress(userId.value)
     ])
-    applyLevels(levelList)
+    applyMeta(metaData)
     applyProgress(prog)
     bootState.value = 'ready'
   } catch (err) {
@@ -266,7 +315,6 @@ async function boot() {
 
 export function useGameStore() {
   return {
-    userId,
     bootState,
     bootError,
     boot,
@@ -276,16 +324,16 @@ export function useGameStore() {
     activeTheme,
     themeVars,
     totalLevels,
-    maxLevelId,
-    pages,
     totalPages,
+    maxLevelId,
     diffStartPage,
     diffBounds,
     getLevelPage,
     getLevel,
+    fetchLevel,
+    fetchPage,
     currentLevelNum,
     levelsPage,
-    clearedLevels,
     clearedSet,
     lastAttemptedLevel,
     levelStatusMap,

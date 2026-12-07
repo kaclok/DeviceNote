@@ -8,8 +8,4 @@ function put(url, data, config = {}) {
   return axiosInst({ url, method: 'PUT', data, ...config })
 }
 
-function post(url, data, config = {}) {
-  return axiosInst({ url, method: 'POST', data, ...config })
-}
-
-export { get, put, post }
+export { get, put }

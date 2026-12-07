@@ -4,9 +4,21 @@ import { get, put } from '../net/Request.js'
 const uid = (userId) => encodeURIComponent(userId)
 
 export const ApiX = {
-  // 全部关卡（2000 条，含障碍与解法块）
-  async getLevels() {
-    const body = await get('/levels')
+  // 关卡元信息：总数、页数、难度区间与起始页、块字典（首屏一次）
+  async getLevelMeta() {
+    const body = await get('/levels/meta')
+    return body.data
+  },
+
+  // 关卡分页：PageHelper 返回 { total, list }
+  async getLevelPage(pageNum, pageSize) {
+    const body = await get('/levels/page', { pageNum, pageSize })
+    return body.data
+  },
+
+  // 单关：深链进入或翻页未覆盖时按需拉取
+  async getLevel(levelId) {
+    const body = await get(`/levels/${levelId}`)
     return body.data
   },
 

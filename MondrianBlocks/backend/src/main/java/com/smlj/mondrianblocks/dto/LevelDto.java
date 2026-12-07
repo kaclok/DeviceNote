@@ -3,12 +3,12 @@ package com.smlj.mondrianblocks.dto;
 import java.util.List;
 
 /**
- * 关卡：与前端约定一致，difficulty 用 easy/medium/hard。
+ * 关卡：difficulty 为 1/2/3（对应 g_modrianblocks_levels.difficulty）。
  * fixed = 固定障碍块，dynamic = 可摆放块（含解法位置）。
  */
 public record LevelDto(
         int id,
-        String difficulty,
+        int difficulty,
         int boardW,
         int boardH,
         List<Block> fixed,

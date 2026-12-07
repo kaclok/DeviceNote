@@ -3,7 +3,7 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.smlj.mondrianblocks.mapper.LevelMapper">
 
-    <!-- fixed / dynamic 是 block_pos[]，交给 BlockPosArrayTypeHandler 解析 -->
+    <!-- map-underscore-to-camel-case=false，列名与属性名必须显式对齐 -->
     <resultMap id="levelRowMap" type="com.smlj.mondrianblocks.model.LevelRow">
         <id column="id" property="id"/>
         <result column="difficulty" property="difficulty"/>
@@ -15,7 +15,16 @@
                 typeHandler="com.smlj.mondrianblocks.support.BlockPosArrayTypeHandler"/>
     </resultMap>
 
-    <select id="findAll" resultMap="levelRowMap">
+    <resultMap id="blockInfoMap" type="com.smlj.mondrianblocks.model.BlockInfo">
+        <id column="id" property="id"/>
+        <result column="w" property="w"/>
+        <result column="h" property="h"/>
+        <result column="color" property="color"/>
+    </resultMap>
+
+    <!-- 分页由 PageHelper 改写 SQL，这里不写 limit/offset；
+         顺序必须与 meta 中“按难度累计页数”的算法一致：order by difficulty, id -->
+    <select id="findPage" resultMap="levelRowMap">
         select l.id,
                l.difficulty,
                b.w as board_w,
@@ -24,16 +33,37 @@
                l.dynamic
         from g_modrianblocks_levels l
                  join g_modrianblocks_board b on b.id = l.board_id
-        order by l.id
+        order by l.difficulty, l.id
     </select>
 
-    <!-- map-underscore-to-camel-case=false，列名与属性名必须显式对齐 -->
-    <resultMap id="blockInfoMap" type="com.smlj.mondrianblocks.model.BlockInfo">
-        <id column="id" property="id"/>
-        <result column="w" property="w"/>
-        <result column="h" property="h"/>
-        <result column="color" property="color"/>
+    <select id="findById" resultMap="levelRowMap">
+        select l.id,
+               l.difficulty,
+               b.w as board_w,
+               b.h as board_h,
+               l.fixed,
+               l.dynamic
+        from g_modrianblocks_levels l
+                 join g_modrianblocks_board b on b.id = l.board_id
+        where l.id = #{id}
+    </select>
+
+    <resultMap id="diffStatMap" type="com.smlj.mondrianblocks.model.DiffStat">
+        <result column="difficulty" property="difficulty"/>
+        <result column="cnt" property="cnt"/>
+        <result column="first_id" property="firstId"/>
+        <result column="last_id" property="lastId"/>
     </resultMap>
+
+    <select id="countByDifficulty" resultMap="diffStatMap">
+        select difficulty,
+               count(*)::int as cnt,
+               min(id)      as first_id,
+               max(id)      as last_id
+        from g_modrianblocks_levels
+        group by difficulty
+        order by difficulty
+    </select>
 
     <select id="findBlocks" resultMap="blockInfoMap">
         select id, w, h, color

@@ -1,9 +1,11 @@
 server:
-  port: ${PORT:3001}
+  port: 7096
 
 spring:
   application:
-    name: mondrianblocks-backend
+    name:  mondrianblocks-backend[@activated@]:${server.port}
+  profiles: 
+    active: @activated@
   datasource:
     # lc_messages=C 让服务器用英文返回错误信息，避免中文 locale 在不同编码下乱码
     url: jdbc:postgresql://10.8.54.24:5432/game
@@ -22,6 +24,11 @@ mybatis:
   configuration:
     # 不做下划线 -> 驼峰自动转换，所有列名必须在 resultMap 或 SQL 别名里显式对齐
     map-underscore-to-camel-case: false
+
+pagehelper:
+  helper-dialect: postgresql
+  # pageNum 越界时自动修正到最近的有效页，避免返回空页
+  reasonable: true
 
 logging:
   level:

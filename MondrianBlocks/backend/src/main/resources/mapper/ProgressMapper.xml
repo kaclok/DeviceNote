@@ -21,8 +21,8 @@
     <select id="findRecords" resultMap="recordRowMap">
         select r.level_id,
                r.is_cleared,
-               to_char(r.first_cleared_at, 'YYYY-MM-DD HH24:MI:SS') as first_cleared_at,
-               to_char(r.last_cleared_at, 'YYYY-MM-DD HH24:MI:SS') as last_cleared_at,
+               r.first_cleared_at,
+               r.last_cleared_at,
                r.layout
         from g_modrianblocks_user_level_record r
         where r.user_id = #{userId}
