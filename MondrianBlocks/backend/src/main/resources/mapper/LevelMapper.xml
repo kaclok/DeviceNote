@@ -59,8 +59,8 @@
     <select id="countByDifficulty" resultMap="diffStatMap">
         select difficulty,
                count(*)::int as cnt,
-               min(id)      as first_id,
-               max(id)      as last_id
+               min(id)       as first_id,
+               max(id)       as last_id
         from g_modrianblocks_levels
         group by difficulty
         order by difficulty

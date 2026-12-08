@@ -96,7 +96,7 @@
         <div class="win-footer">
           <el-button @click="loadLevel(levelNum, true)">{{ t.replay }}</el-button>
           <el-button
-            v-if="levelNum < maxLevelId"
+            v-if="!isLastInDiff"
             type="success"
             @click="goLevel(levelNum + 1)"
           >

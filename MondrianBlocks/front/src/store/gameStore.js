@@ -94,6 +94,7 @@ const diffBounds = computed(() => {
   for (const d of meta.value.difficulties) out[d.difficulty] = { first: d.first, last: d.last }
   return out
 })
+
 const clearedSet = computed(() => new Set(clearedLevels.value))
 
 function applyBodyTheme() {
@@ -161,7 +162,13 @@ function buildLevel(raw) {
     boardC: null
   }))
 
-  return { levelNum: raw.l, diff: raw.d, board: { w: raw.bw, h: raw.bh }, obstacles, pieces }
+  return {
+    levelNum: raw.l,
+    diff: raw.d,
+    board: { w: raw.bw, h: raw.bh },
+    obstacles,
+    pieces
+  }
 }
 
 function cacheRaw(raw) {
@@ -197,8 +204,9 @@ async function fetchPage(difficulty, page) {
 
   const task = ApiX.getLevelPage(safePage, PAGE_SIZE, difficulty)
     .then((res) => {
+      // 列表项没有难度内序号与前后关（那三个字段只由单关接口算），
+      // 因此不写入 levelCache，避免进关卡时拿到不完整数据
       const raws = (res?.list || []).map(toRaw)
-      for (const raw of raws) cacheRaw(raw)
       pageCache.set(key, raws)
       return raws
     })
@@ -221,7 +229,7 @@ function diffPageCount(difficulty) {
   return Math.ceil((d.last - d.first + 1) / PAGE_SIZE)
 }
 
-// 关卡 -> (难度, 该难度内页码)：依赖“同一难度内关卡号连续”
+// 关卡 -> (难度, 该难度内页码)：难度区间连续，直接按区间换算
 function getLevelLocation(levelId) {
   for (const d of meta.value.difficulties) {
     if (levelId >= d.first && levelId <= d.last) {
@@ -321,8 +329,8 @@ export function useGameStore() {
     totalLevels,
     maxLevelId,
     difficulties,
-    diffBounds,
     diffColor,
+    diffBounds,
     getLevelLocation,
     diffPageCount,
     getLevel,
