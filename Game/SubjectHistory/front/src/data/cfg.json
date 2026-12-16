@@ -1,0 +1,774 @@
+{
+  "app": {
+    "pageTitle": "历年中高考真题试卷库",
+    "brandTitle": "历年真题库",
+    "brandSubtitle": "中国各省市历年中考 · 高考全学科历史试卷档案",
+    "brandIconSize": 22,
+    "unlimitedValue": "不限",
+    "activeLabel": "当前已选：",
+    "resetText": "重置条件",
+    "activeEmptyText": "全部（不限）",
+    "downloadSuccessTemplate": "已开始下载：{fileName}",
+    "downloadErrorText": "文件下载失败，请稍后重试",
+    "downloadUnavailableText": "未找到可下载的文件地址"
+  },
+  "responsive": {
+    "mobileBreakpoint": 768
+  },
+  "filters": {
+    "labels": {
+      "year": "年份：",
+      "province": "省份：",
+      "grade": "类型：",
+      "subject": "学科："
+    },
+    "tagPrefixes": {
+      "year": "年份：",
+      "yearSuffix": "年",
+      "province": "省份：",
+      "grade": "类型：",
+      "subject": "学科："
+    },
+    "years": [
+      2026,
+      2025,
+      2024,
+      2023,
+      2022,
+      2021,
+      2020,
+      2019,
+      2018,
+      2017,
+      2016,
+      2015
+    ],
+    "grades": [
+      "不限",
+      "中考",
+      "高考",
+      "1年级",
+      "2年级",
+      "3年级",
+      "4年级",
+      "5年级",
+      "6年级",
+      "初1",
+      "初2",
+      "初3",
+      "高2",
+      "高2",
+      "高3"
+    ],
+    "subjects": [
+      "不限",
+      "语文",
+      "数学",
+      "英语",
+      "物理",
+      "化学",
+      "生物",
+      "政治",
+      "历史",
+      "地理",
+      "理综",
+      "文综"
+    ]
+  },
+  "provinces": [
+    {
+      "name": "北京",
+      "short": "京",
+      "gaokaoType": "自主命题（新高考）"
+    },
+    {
+      "name": "天津",
+      "short": "津",
+      "gaokaoType": "自主命题（新高考）"
+    },
+    {
+      "name": "河北",
+      "short": "冀",
+      "gaokaoType": "新高考（省自主命题）"
+    },
+    {
+      "name": "山西",
+      "short": "晋",
+      "gaokaoType": "新课标卷"
+    },
+    {
+      "name": "内蒙古",
+      "short": "蒙",
+      "gaokaoType": "全国卷"
+    },
+    {
+      "name": "辽宁",
+      "short": "辽",
+      "gaokaoType": "新高考（省自主命题）"
+    },
+    {
+      "name": "吉林",
+      "short": "吉",
+      "gaokaoType": "新高考II卷"
+    },
+    {
+      "name": "黑龙江",
+      "short": "黑",
+      "gaokaoType": "新高考II卷"
+    },
+    {
+      "name": "上海",
+      "short": "沪",
+      "gaokaoType": "自主命题（新高考）"
+    },
+    {
+      "name": "江苏",
+      "short": "苏",
+      "gaokaoType": "新高考I卷/自主命题"
+    },
+    {
+      "name": "浙江",
+      "short": "浙",
+      "gaokaoType": "新高考I卷/自主命题"
+    },
+    {
+      "name": "安徽",
+      "short": "皖",
+      "gaokaoType": "新高考I卷"
+    },
+    {
+      "name": "福建",
+      "short": "闽",
+      "gaokaoType": "新高考I卷"
+    },
+    {
+      "name": "江西",
+      "short": "赣",
+      "gaokaoType": "新高考I卷"
+    },
+    {
+      "name": "山东",
+      "short": "鲁",
+      "gaokaoType": "新高考I卷/省命题"
+    },
+    {
+      "name": "河南",
+      "short": "豫",
+      "gaokaoType": "新课标卷/全国乙卷"
+    },
+    {
+      "name": "湖北",
+      "short": "鄂",
+      "gaokaoType": "新高考I卷"
+    },
+    {
+      "name": "湖南",
+      "short": "湘",
+      "gaokaoType": "新高考I卷"
+    },
+    {
+      "name": "广东",
+      "short": "粤",
+      "gaokaoType": "新高考I卷"
+    },
+    {
+      "name": "广西",
+      "short": "桂",
+      "gaokaoType": "新高考II卷"
+    },
+    {
+      "name": "海南",
+      "short": "琼",
+      "gaokaoType": "新高考II卷"
+    },
+    {
+      "name": "重庆",
+      "short": "渝",
+      "gaokaoType": "新高考II卷"
+    },
+    {
+      "name": "四川",
+      "short": "川",
+      "gaokaoType": "全国甲卷/新高考"
+    },
+    {
+      "name": "贵州",
+      "short": "贵",
+      "gaokaoType": "新高考II卷"
+    },
+    {
+      "name": "云南",
+      "short": "云",
+      "gaokaoType": "全国甲卷/新课标"
+    },
+    {
+      "name": "西藏",
+      "short": "藏",
+      "gaokaoType": "全国甲卷"
+    },
+    {
+      "name": "陕西",
+      "short": "陕",
+      "gaokaoType": "新高考II卷/全国乙卷"
+    },
+    {
+      "name": "甘肃",
+      "short": "甘",
+      "gaokaoType": "新高考II卷"
+    },
+    {
+      "name": "青海",
+      "short": "青",
+      "gaokaoType": "全国乙卷/新高考"
+    },
+    {
+      "name": "宁夏",
+      "short": "宁",
+      "gaokaoType": "全国乙卷/新课标"
+    },
+    {
+      "name": "新疆",
+      "short": "新",
+      "gaokaoType": "全国乙卷/新课标"
+    }
+  ],
+  "papers": [
+    {
+      "id": 1,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2008,
+      "file_path": "src/data/content/陕西/2008/中考/数学",
+      "file_name": "2008年陕西省中考数学真题及答案.doc",
+      "file_size": 438784,
+      "grade": "中考"
+    },
+    {
+      "id": 2,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2009,
+      "file_path": "src/data/content/陕西/2009/中考/数学",
+      "file_name": "2009年陕西省中考数学真题及答案.doc",
+      "file_size": 775680,
+      "grade": "中考"
+    },
+    {
+      "id": 3,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2010,
+      "file_path": "src/data/content/陕西/2010/中考/数学",
+      "file_name": "2010年陕西省中考数学真题及答案.doc",
+      "file_size": 947200,
+      "grade": "中考"
+    },
+    {
+      "id": 4,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2011,
+      "file_path": "src/data/content/陕西/2011/中考/数学",
+      "file_name": "2011年陕西省中考数学真题及答案.docx",
+      "file_size": 248825,
+      "grade": "中考"
+    },
+    {
+      "id": 5,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2012,
+      "file_path": "src/data/content/陕西/2012/中考/数学",
+      "file_name": "2012年陕西省中考数学真题及答案.docx",
+      "file_size": 759967,
+      "grade": "中考"
+    },
+    {
+      "id": 6,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2013,
+      "file_path": "src/data/content/陕西/2013/中考/数学",
+      "file_name": "2013年陕西省中考数学真题及答案.docx",
+      "file_size": 739972,
+      "grade": "中考"
+    },
+    {
+      "id": 7,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2014,
+      "file_path": "src/data/content/陕西/2014/中考/数学",
+      "file_name": "2014年陕西省中考数学真题（副卷）（空白卷）.docx",
+      "file_size": 62498,
+      "grade": "中考"
+    },
+    {
+      "id": 8,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2014,
+      "file_path": "src/data/content/陕西/2014/中考/数学",
+      "file_name": "2014年陕西省中考数学真题（副卷）（解析卷）.Docx",
+      "file_size": 144191,
+      "grade": "中考"
+    },
+    {
+      "id": 9,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2014,
+      "file_path": "src/data/content/陕西/2014/中考/数学",
+      "file_name": "2014年陕西省中考数学真题（空白卷）.docx",
+      "file_size": 105643,
+      "grade": "中考"
+    },
+    {
+      "id": 10,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2014,
+      "file_path": "src/data/content/陕西/2014/中考/数学",
+      "file_name": "2014年陕西省中考数学真题（解析卷）.doc",
+      "file_size": 373248,
+      "grade": "中考"
+    },
+    {
+      "id": 11,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2015,
+      "file_path": "src/data/content/陕西/2015/中考/数学",
+      "file_name": "2015年陕西省中考数学真题（副卷）（空白卷）.docx",
+      "file_size": 84421,
+      "grade": "中考"
+    },
+    {
+      "id": 12,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2015,
+      "file_path": "src/data/content/陕西/2015/中考/数学",
+      "file_name": "2015年陕西省中考数学真题（副卷）（解析卷）.Docx",
+      "file_size": 197257,
+      "grade": "中考"
+    },
+    {
+      "id": 13,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2015,
+      "file_path": "src/data/content/陕西/2015/中考/数学",
+      "file_name": "2015年陕西省中考数学真题（空白卷）.doc",
+      "file_size": 179712,
+      "grade": "中考"
+    },
+    {
+      "id": 14,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2015,
+      "file_path": "src/data/content/陕西/2015/中考/数学",
+      "file_name": "2015年陕西省中考数学真题（解析卷）.doc",
+      "file_size": 1498112,
+      "grade": "中考"
+    },
+    {
+      "id": 15,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2016,
+      "file_path": "src/data/content/陕西/2016/中考/数学",
+      "file_name": "2016年陕西省中考数学真题（副卷）（空白卷）.docx",
+      "file_size": 103135,
+      "grade": "中考"
+    },
+    {
+      "id": 16,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2016,
+      "file_path": "src/data/content/陕西/2016/中考/数学",
+      "file_name": "2016年陕西省中考数学真题（副卷）（解析卷）.Docx",
+      "file_size": 207048,
+      "grade": "中考"
+    },
+    {
+      "id": 17,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2016,
+      "file_path": "src/data/content/陕西/2016/中考/数学",
+      "file_name": "2016年陕西省中考数学真题（空白卷）.doc",
+      "file_size": 685568,
+      "grade": "中考"
+    },
+    {
+      "id": 18,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2016,
+      "file_path": "src/data/content/陕西/2016/中考/数学",
+      "file_name": "2016年陕西省中考数学真题（解析卷）.doc",
+      "file_size": 1603072,
+      "grade": "中考"
+    },
+    {
+      "id": 19,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2017,
+      "file_path": "src/data/content/陕西/2017/中考/数学",
+      "file_name": "2017年陕西省中考数学真题（副卷）（空白卷）.docx",
+      "file_size": 104862,
+      "grade": "中考"
+    },
+    {
+      "id": 20,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2017,
+      "file_path": "src/data/content/陕西/2017/中考/数学",
+      "file_name": "2017年陕西省中考数学真题（副卷）（解析卷）.Docx",
+      "file_size": 227636,
+      "grade": "中考"
+    },
+    {
+      "id": 21,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2017,
+      "file_path": "src/data/content/陕西/2017/中考/数学",
+      "file_name": "2017年陕西省中考数学真题（空白卷）.doc",
+      "file_size": 266240,
+      "grade": "中考"
+    },
+    {
+      "id": 22,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2017,
+      "file_path": "src/data/content/陕西/2017/中考/数学",
+      "file_name": "2017年陕西省中考数学真题（解析卷）.doc",
+      "file_size": 822784,
+      "grade": "中考"
+    },
+    {
+      "id": 23,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2018,
+      "file_path": "src/data/content/陕西/2018/中考/数学",
+      "file_name": "2018年陕西省中考数学真题（副卷）（空白卷）.docx",
+      "file_size": 97763,
+      "grade": "中考"
+    },
+    {
+      "id": 24,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2018,
+      "file_path": "src/data/content/陕西/2018/中考/数学",
+      "file_name": "2018年陕西省中考数学真题（副卷）（解析卷）.Docx",
+      "file_size": 200329,
+      "grade": "中考"
+    },
+    {
+      "id": 25,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2018,
+      "file_path": "src/data/content/陕西/2018/中考/数学",
+      "file_name": "2018年陕西省中考数学真题（空白卷）.doc",
+      "file_size": 1036800,
+      "grade": "中考"
+    },
+    {
+      "id": 26,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2018,
+      "file_path": "src/data/content/陕西/2018/中考/数学",
+      "file_name": "2018年陕西省中考数学真题（解析卷）.doc",
+      "file_size": 2365440,
+      "grade": "中考"
+    },
+    {
+      "id": 27,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2019,
+      "file_path": "src/data/content/陕西/2019/中考/数学",
+      "file_name": "2019年陕西省中考数学真题（副卷）（空白卷）.docx",
+      "file_size": 98652,
+      "grade": "中考"
+    },
+    {
+      "id": 28,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2019,
+      "file_path": "src/data/content/陕西/2019/中考/数学",
+      "file_name": "2019年陕西省中考数学真题（副卷）（解析卷）.Docx",
+      "file_size": 207736,
+      "grade": "中考"
+    },
+    {
+      "id": 29,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2019,
+      "file_path": "src/data/content/陕西/2019/中考/数学",
+      "file_name": "2019年陕西省中考数学真题（空白卷）.doc",
+      "file_size": 474624,
+      "grade": "中考"
+    },
+    {
+      "id": 30,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2019,
+      "file_path": "src/data/content/陕西/2019/中考/数学",
+      "file_name": "2019年陕西省中考数学真题（解析卷）.doc",
+      "file_size": 1584640,
+      "grade": "中考"
+    },
+    {
+      "id": 31,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2020,
+      "file_path": "src/data/content/陕西/2020/中考/数学",
+      "file_name": "2020年陕西省中考数学真题（副卷）（空白卷）.docx",
+      "file_size": 77415,
+      "grade": "中考"
+    },
+    {
+      "id": 32,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2020,
+      "file_path": "src/data/content/陕西/2020/中考/数学",
+      "file_name": "2020年陕西省中考数学真题（副卷）（解析卷）.Docx",
+      "file_size": 186177,
+      "grade": "中考"
+    },
+    {
+      "id": 33,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2020,
+      "file_path": "src/data/content/陕西/2020/中考/数学",
+      "file_name": "2020年陕西省中考数学真题（空白卷）.docx",
+      "file_size": 78650,
+      "grade": "中考"
+    },
+    {
+      "id": 34,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2020,
+      "file_path": "src/data/content/陕西/2020/中考/数学",
+      "file_name": "2020年陕西省中考数学真题（解析卷）.Docx",
+      "file_size": 170767,
+      "grade": "中考"
+    },
+    {
+      "id": 35,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2021,
+      "file_path": "src/data/content/陕西/2021/中考/数学",
+      "file_name": "2021年陕西省中考数学真题（副卷）（空白卷）.docx",
+      "file_size": 162223,
+      "grade": "中考"
+    },
+    {
+      "id": 36,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2021,
+      "file_path": "src/data/content/陕西/2021/中考/数学",
+      "file_name": "2021年陕西省中考数学真题（副卷）（解析卷）.Docx",
+      "file_size": 268331,
+      "grade": "中考"
+    },
+    {
+      "id": 37,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2021,
+      "file_path": "src/data/content/陕西/2021/中考/数学",
+      "file_name": "2021年陕西省中考数学真题（空白卷）.docx",
+      "file_size": 90593,
+      "grade": "中考"
+    },
+    {
+      "id": 38,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2021,
+      "file_path": "src/data/content/陕西/2021/中考/数学",
+      "file_name": "2021年陕西省中考数学真题（解析卷）.Docx",
+      "file_size": 158291,
+      "grade": "中考"
+    },
+    {
+      "id": 39,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2022,
+      "file_path": "src/data/content/陕西/2022/中考/数学",
+      "file_name": "2022年陕西省中考数学真题（空白卷）.docx",
+      "file_size": 784297,
+      "grade": "中考"
+    },
+    {
+      "id": 40,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2022,
+      "file_path": "src/data/content/陕西/2022/中考/数学",
+      "file_name": "2022年陕西省中考数学真题（解析卷）.docx",
+      "file_size": 1313976,
+      "grade": "中考"
+    },
+    {
+      "id": 41,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2023,
+      "file_path": "src/data/content/陕西/2023/中考/数学",
+      "file_name": "2023年陕西省中考数学真题（空白卷）.docx",
+      "file_size": 314333,
+      "grade": "中考"
+    },
+    {
+      "id": 42,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2023,
+      "file_path": "src/data/content/陕西/2023/中考/数学",
+      "file_name": "2023年陕西省中考数学真题（解析卷）.docx",
+      "file_size": 520269,
+      "grade": "中考"
+    },
+    {
+      "id": 43,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2024,
+      "file_path": "src/data/content/陕西/2024/中考/数学",
+      "file_name": "2024年陕西省中考数学真题（空白卷）.doc",
+      "file_size": 236032,
+      "grade": "中考"
+    },
+    {
+      "id": 44,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2024,
+      "file_path": "src/data/content/陕西/2024/中考/数学",
+      "file_name": "2024年陕西省中考数学真题（解析卷）.doc",
+      "file_size": 440320,
+      "grade": "中考"
+    },
+    {
+      "id": 45,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2025,
+      "file_path": "src/data/content/陕西/2025/中考/数学",
+      "file_name": "2025年陕西省中考数学真题（空白卷）.docx",
+      "file_size": 2011542,
+      "grade": "中考"
+    },
+    {
+      "id": 46,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2025,
+      "file_path": "src/data/content/陕西/2025/中考/数学",
+      "file_name": "2025年陕西省中考数学真题（解析卷）.docx",
+      "file_size": 3461395,
+      "grade": "中考"
+    },
+    {
+      "id": 47,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2026,
+      "file_path": "src/data/content/陕西/2026/中考/数学",
+      "file_name": "2026年陕西省中考数学试题（原卷版）.docx",
+      "file_size": 787480,
+      "grade": "中考"
+    },
+    {
+      "id": 48,
+      "province": "陕西",
+      "subject": "数学",
+      "year": 2026,
+      "file_path": "src/data/content/陕西/2026/中考/数学",
+      "file_name": "2026年陕西省中考数学试题（解析版）.docx",
+      "file_size": 1883458,
+      "grade": "中考"
+    }
+  ],
+  "paperList": {
+    "totalPrefix": "共检索到",
+    "totalSuffix": "套历史试卷",
+    "emptyText": "当前筛选条件下暂无收录试卷",
+    "emptyImageSize": 110,
+    "iconSize": 22,
+    "featuredText": "精品推荐",
+    "provincePrefix": "省份：",
+    "scorePrefix": "满分",
+    "scoreUnit": "分",
+    "durationUnit": "分钟",
+    "yearSuffix": "年",
+    "hasAnswerText": "含答案解析",
+    "subPaperLabel": "Word文档 · 副卷",
+    "wordDocLabel": "Word原版试卷",
+    "previewBtnText": "在线预览",
+    "downloadBtnText": "下载试卷",
+    "previewShortText": "预览",
+    "downloadShortText": "下载",
+    "defaultViewMode": "list",
+    "gradeTagTypes": {
+      "高考": "danger",
+      "中考": "primary"
+    },
+    "pagination": {
+      "defaultPageSize": 12,
+      "pageSizes": [
+        12,
+        24,
+        48
+      ],
+      "desktopLayout": "total, sizes, prev, pager, next, jumper",
+      "mobileLayout": "prev, pager, next, total",
+      "desktopPagerCount": 7,
+      "mobilePagerCount": 5
+    }
+  },
+  "previewDrawer": {
+    "title": "试卷文档在线预览",
+    "desktopSize": "900px",
+    "mobileSize": "100%",
+    "downloadBtnText": "下载原文件",
+    "closeBtnText": "关闭预览",
+    "metaLabels": {
+      "grade": "考试类型：",
+      "province": "适用省份：",
+      "paperLabel": "文档格式：",
+      "year": "年份：",
+      "yearSuffix": "年",
+      "subject": "学科："
+    },
+    "viewerLocale": "zh-CN",
+    "viewerTheme": "light",
+    "loadingText": "正在解析 Word 文档...",
+    "loadErrorText": "当前文档在线预览失败，请点击下方按钮直接下载原文件查看",
+    "emptyFileText": "暂无可预览的 Word 文档"
+  }
+}

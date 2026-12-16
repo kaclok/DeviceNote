@@ -1,0 +1,24 @@
+{
+  "name": "subject-history-front",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "中国历年各省份各学科中考、高考真题试卷检索与可视化平台",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "^2.3.1",
+    "@file-viewer/renderer-word": "^3.4.1",
+    "@file-viewer/vue3": "^3.4.1",
+    "echarts": "^5.6.0",
+    "element-plus": "^2.9.0",
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.1",
+    "vite": "^6.0.0"
+  }
+}
