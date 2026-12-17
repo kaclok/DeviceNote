@@ -2,7 +2,7 @@
 import {OrgStore} from "../system/OrgStore.js"
 import {SysX} from "../system/SysX.js"
 import gd from "../data/gd.json"
-import {fmtTime, orgStatusMeta} from "../system/Dict.js"
+import {tpl} from "../system/Dict.js"
 import {Singleton} from "@/framework/services/Singleton.js"
 import {ElMessage} from "element-plus"
 import {notifyError} from "@/framework/services/net/NwCodeMap.js"
@@ -11,77 +11,113 @@ import {notifyError} from "@/framework/services/net/NwCodeMap.js"
 defineOptions({name: 'orgInfo'})
 
 /**
- * 组织信息（当前选中组织的属性编辑）
+ * 组织信息（当前选中组织的编辑 + 新建入口）
  *
- * 上级组织只读：调整上级要重算整棵子树的全称，走「操作 → 移动」菜单 + /x/org/move 的独立流程；
- * 组织名称同样只读（更名是「重算子树全称」的独立流程，走「操作 → 更名」）。
- * 这里只改类型 / 排序 / 备注。保存只提交真正变过的字段（后端收到 null 视为「不动」，
- * 一个字段都没变会直接报错，脏检查必须在前端做完）。
+ * 全部字段就地编辑：名称 / 上级组织 / 排序 / 类型 / 组织状态 / 备注 / 组织全称，
+ * 保存统一走 POST /x/org/update（只提交真正变过的字段）。
+ * - 仅修改备注：原地更新当前版本 t_org_version.remark，不升版本号；
+ * - 其余字段改动：生成新版本（version_no + 1）并写变更说明。
+ * 新建组织入口在概要行组织名旁（home.vue 的圆形 + 按钮）。
  */
 const sys = Singleton.getInstance(SysX)
-const {currentOrg, parentName, loadOrgs} = OrgStore
+const {currentOrg, loadOrgs, selectOrg} = OrgStore
 
 const editFormRef = ref()
 const saving = ref(false)
-const editForm = ref({sortNo: gd.limits.sortMin, orgType: gd.defaults.orgType, remark: ''})
+// 组织全称是否被手动改过：手改后不再跟随名称 / 上级 / 类型自动重算，重置后恢复跟随
+const fullNameTouched = ref(false)
+const editForm = ref({
+    orgName: '',
+    parentOrgCode: '',
+    sortNo: gd.limits.sortMin,
+    orgType: gd.defaults.orgType,
+    orgStatus: gd.defaults.orgStatus,
+    remark: '',
+    orgFullName: '',
+})
 const editRules = {
+    orgName: [
+        {required: true, message: '请输入组织名称', trigger: 'blur'},
+        {max: gd.limits.orgNameMax, message: tpl(gd.msg.orgNameMax, {n: gd.limits.orgNameMax}), trigger: 'blur'},
+    ],
     orgType: [{required: true, message: '请选择组织类型', trigger: 'change'}],
+    orgStatus: [{required: true, message: '请选择组织状态', trigger: 'change'}],
 }
 
-/**
- * 回填：跟着 currentOrg 走 —— store 每次拉全量都会整体替换 rows，
- * 所以「选中项没变但组织自身被改过（别名、全称）」也能通过对象换新触发一次回填。
- */
+const isRevoked = computed(() => currentOrg.value?.orgStatus === 3)
+const isRoot = computed(() => !currentOrg.value?.parentOrgCode)
+// 上级候选：剔除自己与整棵子树，停用 / 已撤销置灰（与新建页同一份口径）
+const parentOptions = computed(() => OrgStore.parentOptions({
+    excludeCode: currentOrg.value?.orgCode || '',
+    checkDepth: false,
+}))
+
+/** 回填：跟着 currentOrg 走（store 每次拉全量整体替换 rows） */
 function resetEdit() {
+    fullNameTouched.value = false
     const o = currentOrg.value
     if (!o) {
-        editForm.value = {sortNo: gd.limits.sortMin, orgType: gd.defaults.orgType, remark: ''}
+        editForm.value = {
+            orgName: '', parentOrgCode: '', sortNo: gd.limits.sortMin,
+            orgType: gd.defaults.orgType, orgStatus: gd.defaults.orgStatus,
+            remark: '', orgFullName: '',
+        }
         return
     }
     editForm.value = {
+        orgName: o.orgName || '',
+        parentOrgCode: o.parentOrgCode || '',
         sortNo: o.sortNo ?? 0,
         orgType: o.orgType ?? 2,
+        orgStatus: o.orgStatus ?? 1,
         remark: o.remark || '',
+        orgFullName: o.orgFullName || '',
     }
 }
 
 watch(currentOrg, resetEdit, {immediate: true})
 
-const isRevoked = computed(() => currentOrg.value?.orgStatus === 3)
+/** 名称 / 上级 / 类型变化时联动全称（手改过全称则保持用户输入） */
+function syncFullName() {
+    if (fullNameTouched.value || isRevoked.value) return
+    const f = editForm.value
+    editForm.value.orgFullName = OrgStore.previewFullName(f.orgName, f.parentOrgCode, f.orgType)
+}
 
 function saveEdit() {
     editFormRef.value?.validate(valid => {
-        if (!valid) return
+        if (!valid || saving.value) return
         const o = currentOrg.value
         if (!o) return
         const f = editForm.value
 
-        const updateBody = {orgCode: o.orgCode}
-        let dirty = false
-        if (f.orgType !== o.orgType) {
-            updateBody.orgType = f.orgType
-            dirty = true
-        }
-        if ((f.sortNo ?? 0) !== (o.sortNo ?? 0)) {
-            updateBody.sortNo = f.sortNo ?? 0
-            dirty = true
-        }
-        if ((f.remark || '') !== (o.remark || '')) {
-            updateBody.remark = f.remark || ''
-            dirty = true
-        }
+        const body = {orgCode: o.orgCode}
+        const name = (f.orgName || '').trim()
+        if (name !== o.orgName) body.orgName = name
+        const newParent = f.parentOrgCode || ''
+        if (newParent !== (o.parentOrgCode || '')) body.parentOrgCode = newParent
+        if (f.orgType !== o.orgType) body.orgType = f.orgType
+        if (f.orgStatus !== o.orgStatus) body.orgStatus = f.orgStatus
+        if ((f.sortNo ?? 0) !== (o.sortNo ?? 0)) body.sortNo = f.sortNo ?? 0
+        if ((f.remark || '') !== (o.remark || '')) body.remark = f.remark || ''
+        if ((f.orgFullName || '').trim() !== (o.orgFullName || '')) body.orgFullName = (f.orgFullName || '').trim()
 
-        if (!dirty) {
+        if (Object.keys(body).length === 1) {
             ElMessage.info('没有修改任何内容')
             return
         }
 
         saving.value = true
-        sys.updateOrg(updateBody, undefined, () => {}, (r, data) => {
+        sys.updateOrg(body, undefined, () => {}, (r, data) => {
             saving.value = false
             if (r) {
                 ElMessage.success('保存成功')
-                loadOrgs(true)
+                if (body.orgStatus === 3) {
+                    selectOrg('')
+                    loadOrgs(false)
+                } else {
+                    loadOrgs(true, () => OrgStore.treeApi.reveal?.(o.orgCode))
+                }
             } else {
                 notifyError(data, '保存失败')
             }
@@ -93,18 +129,24 @@ function saveEdit() {
 <template>
     <div class="tab-pane">
         <el-form ref="editFormRef" :model="editForm" :rules="editRules" label-width="96px" class="edit-form">
-            <!-- 名称只读：更名是「重算整棵子树全称 + 记批次」的独立流程，走组织名旁的「操作」菜单 -->
-            <el-form-item label="组织名称">
-                <el-input :model-value="currentOrg.orgName" disabled/>
-                <div class="form-tip">更名请用组织名旁的「操作」菜单 → 更名（需一并重算整棵子树的全称）</div>
+            <el-form-item label="组织名称" prop="orgName">
+                <el-input v-model="editForm.orgName" :maxlength="gd.limits.orgNameMax"
+                          :placeholder="gd.text.orgNamePlaceholder" :disabled="isRevoked"
+                          @input="syncFullName"/>
+                <div class="form-tip">同级下不能重名；保存后会生成新版本并同步全部下级全称</div>
             </el-form-item>
             <el-form-item label="组织编码">
                 <el-input :model-value="currentOrg.orgCode" disabled/>
                 <div class="form-tip">编码按层级生成（上级编码 + 3 位序号），创建后不可改</div>
             </el-form-item>
             <el-form-item label="上级组织">
-                <el-input :model-value="parentName" disabled/>
-                <div class="form-tip">调整上级请用组织名旁的「操作」菜单 → 移动（需一并重算整棵子树的全称）</div>
+                <el-tree-select v-model="editForm.parentOrgCode" :data="parentOptions" check-strictly
+                                filterable :render-after-expand="false" :expand-on-click-node="false"
+                                style="width:100%" placeholder="选择上级组织"
+                                :disabled="isRevoked || isRoot" @change="syncFullName"/>
+                <div class="form-tip">
+                    {{ isRoot ? '根组织没有上级，无法调整' : '自己与自己的下级不在候选里；停用、已撤销的不可选；保存后全称会按规则重算' }}
+                </div>
             </el-form-item>
             <el-form-item label="显示排序">
                 <el-input-number v-model="editForm.sortNo" :min="gd.limits.sortMin" :max="gd.limits.sortMax"
@@ -112,25 +154,31 @@ function saveEdit() {
                 <span class="form-tip inline">同级内越小越前</span>
             </el-form-item>
             <el-form-item label="组织类型" prop="orgType">
-                <el-radio-group v-model="editForm.orgType" :disabled="isRevoked">
+                <el-radio-group v-model="editForm.orgType" :disabled="isRevoked" @change="syncFullName">
                     <el-radio v-for="t in gd.orgTypes" :key="t.id" :value="t.id">{{ t.desc }}</el-radio>
                 </el-radio-group>
+            </el-form-item>
+            <el-form-item label="组织状态" prop="orgStatus">
+                <el-select v-model="editForm.orgStatus" style="width:160px" :disabled="isRevoked">
+                    <el-option v-for="s in gd.orgStatus" :key="s.id" :label="s.desc" :value="s.id"/>
+                </el-select>
+                <span class="form-tip inline">设为「已撤销」需无未撤销下级且整棵子树无在任人员</span>
+            </el-form-item>
+            <el-form-item label="组织全称">
+                <el-input v-model="editForm.orgFullName" type="textarea" :rows="2"
+                          :maxlength="gd.limits.orgFullNameMax" :disabled="isRevoked"
+                          :autosize="{minRows: 1}" resize="none" @input="fullNameTouched = true"/>
+                <div class="form-tip">可手动修改；名称 / 上级 / 类型变化且未手改时按规则自动重算，手改后不再自动跟随（重置恢复），保存后同步全部下级全称</div>
             </el-form-item>
             <el-form-item label="备注">
                 <el-input v-model="editForm.remark" type="textarea" :rows="2"
                           :maxlength="gd.limits.orgRemarkMax" show-word-limit
-                          :placeholder="gd.text.optional"/>
+                          :disabled="isRevoked" :placeholder="gd.text.optional"/>
+                <div class="form-tip">写在当前版本的 t_org_version.remark；仅修改备注不会升版本号</div>
             </el-form-item>
-            <el-form-item label="组织全称">
-                <el-input :model-value="currentOrg.orgFullName" type="textarea" disabled
-                          :autosize="{minRows: 1}" resize="none"/>
-            </el-form-item>
-            <el-form-item label="状态">
-                <el-tag size="small" :type="orgStatusMeta(currentOrg.orgStatus).tag || 'info'" effect="light">
-                    {{ orgStatusMeta(currentOrg.orgStatus).desc }}
-                </el-tag>
-                <span class="form-tip inline">创建 {{ fmtTime(currentOrg.createTime) }} ·
-                    更新 {{ fmtTime(currentOrg.updateTime) }}</span>
+            <el-form-item label="当前版本">
+                <el-tag type="info" effect="plain">v{{ currentOrg.versionNo ?? gd.text.empty }}</el-tag>
+                <span class="form-tip inline">修改备注不升版本；其余字段改动版本号 +1</span>
             </el-form-item>
 
             <el-form-item>
@@ -146,10 +194,9 @@ function saveEdit() {
 <style lang="scss" scoped>
 @use "../styles/pane.scss";
 
-// 不再限宽：组织全称一类的长文本要能跟着面板宽度走，靠 textarea 自动换行显示完整
+// 不限宽：组织全称一类的长文本要能跟着面板宽度走，靠 textarea 自动换行显示完整
 .edit-form {
     max-width: 100%;
-    padding-top: 4px;
 }
 
 .form-tip {

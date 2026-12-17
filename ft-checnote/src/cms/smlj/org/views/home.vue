@@ -1,32 +1,37 @@
 <script setup lang="js">
 import {OrgStore} from "../system/OrgStore.js"
-import gd from "../data/gd.json"
-import {SysX} from "../system/SysX.js"
 import {orgStatusMeta, orgTypeMeta} from "../system/Dict.js"
-import {Singleton} from "@/framework/services/Singleton.js"
+import gd from "../data/gd.json"
 import OrgTree from "../components/OrgTree.vue"
-import {ElMessage, ElMessageBox} from "element-plus"
-import {CircleCheck, CircleClose, Delete, EditPen, MoreFilled, Plus, Rank} from "@element-plus/icons-vue"
-import {notifyError} from "@/framework/services/net/NwCodeMap.js"
+import {Plus} from "@element-plus/icons-vue"
 
 /**
  * 组织架构 - 布局层
  *
  * 左树常驻，右侧是子路由：三个页签（组织信息 / 下级组织 / 人员列表）+ 表单页
- * （新建组织 / 更名 / 移动，以及人员资料页 —— 编辑态「基本信息 / 新增任职 / 任职列表」三页、
+ * （新建组织，以及人员资料页 —— 编辑态「基本信息 / 新增任职 / 任职列表」三页、
  * 新增态只有「基本信息」一页，meta.form=true）。
  * 表单页顶替页签区并隐藏页签条 —— 它们都是「作用于当前组织」的动作，做成路由后刷新不丢、
  * 可分享、浏览器后退即取消，比弹窗/抽屉更贴合这套 MPA + hash 路由的结构。
  *
- * 本文件只负责：拉组织树、当前组织概要、「操作」菜单的分发（前四项跳路由，停用/撤销就地确认）、
+ * 本文件只负责：拉组织树、当前组织概要、页签导航、
  * 给子路由挂 keep-alive（页签切回来不丢页码与搜索词；表单页不缓存）。
+ * 新建组织入口（圆形 + 按钮）紧跟在概要行组织名后面，各页签共用；更名 / 移动 / 状态都在组织信息页表单里编辑。
  */
-const sys = Singleton.getInstance(SysX)
 const {state: orgState, orgTree, currentOrg, loadOrgs, selectOrg} = OrgStore
 
 const route = useRoute()
 const router = useRouter()
 const treeComp = ref()
+
+const isRevoked = computed(() => currentOrg.value?.orgStatus === 3)
+const isDisabled = computed(() => currentOrg.value?.orgStatus === 2)
+
+/** 新建组织：挂在当前选中的组织下 */
+function goCreate() {
+    const c = currentOrg.value?.orgCode
+    router.push({path: '/home/create', query: c ? {org: c} : {}})
+}
 
 // 页签 = 子路由：URL 直接反映当前页签，刷新 / 分享都停在原页签。
 // 顺序固定为 组织信息 → 下级组织 → 人员列表（先看这个组织是什么，再看它下面有谁）
@@ -53,9 +58,6 @@ const activeTab = computed({
 // 表单路由（新建 / 更名 / 移动 / 人员资料）：换掉页签区，页签条藏起来
 const isFormRoute = computed(() => !!route.meta?.form)
 
-const isRevoked = computed(() => currentOrg.value?.orgStatus === 3)
-const isDisabled = computed(() => currentOrg.value?.orgStatus === 2)
-
 /* ================= 生命周期 ================= */
 onMounted(() => {
     loadOrgs(false)
@@ -73,75 +75,6 @@ watch(() => route.path, p => {
     if (TABS.some(t => t.path === p)) orgState.lastTabPath = p
 }, {immediate: true})
 
-/* ================= 撤销 ================= */
-function revokeOrg() {
-    const o = currentOrg.value
-    if (!o) return
-    ElMessageBox.confirm(
-        `确定撤销「${o.orgName}」吗？撤销后该组织不再出现在树里，人员与历史数据保留。\n` +
-        '前置条件：没有未撤销的下级组织，且整棵子树没有在任人员。',
-        '撤销组织', {type: 'warning', confirmButtonText: '确认撤销', confirmButtonClass: 'el-button--danger'}
-    ).then(() => {
-        sys.revokeOrg({orgCode: o.orgCode}, undefined, () => {}, (r, data) => {
-            if (r) {
-                ElMessage.success('已撤销')
-                // 撤销后节点不在树里，表单页停在它上面没有意义
-                if (isFormRoute.value) router.push('/home/info')
-                selectOrg('')
-                loadOrgs(false)
-            } else {
-                notifyError(data, '撤销失败')
-            }
-        })
-    }).catch(() => {
-    })
-}
-
-/* ================= 停用 / 启用 ================= */
-const statusSaving = ref(false)
-
-function toggleStatus() {
-    const o = currentOrg.value
-    if (!o) return
-    // 菜单里没有 loading 态，连点会发两次请求（第二次必然 400），这里挡掉
-    if (statusSaving.value) return
-    const toDisable = o.orgStatus !== 2
-    ElMessageBox.confirm(
-        toDisable
-            ? `确定停用「${o.orgName}」吗？停用后不能再在其下新建组织，节点仍留在树里（标「停用」），可随时启用。\n下级组织与在任人员不受影响。`
-            : `确定启用「${o.orgName}」吗？启用后恢复正常，可继续新建下级。`,
-        toDisable ? '停用组织' : '启用组织',
-        {type: 'warning', confirmButtonText: toDisable ? '确认停用' : '确认启用'}
-    ).then(() => {
-        statusSaving.value = true
-        sys.setOrgStatus({orgCode: o.orgCode}, !toDisable, undefined, () => {}, (r, data) => {
-            statusSaving.value = false
-            if (r) {
-                ElMessage.success(toDisable ? '已停用' : '已启用')
-                loadOrgs(true)
-            } else {
-                notifyError(data, toDisable ? '停用失败' : '启用失败')
-            }
-        })
-    }).catch(() => {
-    })
-}
-
-/**
- * 「操作」菜单的分发：
- * 前四项作用于当前组织、各有自己的表单，一律跳子路由（刷新不丢、后退即取消）；
- * 停用 / 撤销只改一个状态，用确认框就地完成，不占一个页面。
- * 跳转带上 ?org=<code>：表单页据此还原「在哪个组织上操作」，刷新 / 转发链接都不跑偏。
- */
-function onOrgAction(cmd) {
-    const org = currentOrg.value?.orgCode
-    const to = {query: org ? {org} : {}}
-    if (cmd === 'create') router.push({path: '/home/create', ...to})
-    else if (cmd === 'rename') router.push({path: '/home/rename', ...to})
-    else if (cmd === 'move') router.push({path: '/home/move', ...to})
-    else if (cmd === 'toggle') toggleStatus()
-    else if (cmd === 'revoke') revokeOrg()
-}
 </script>
 
 <template>
@@ -176,37 +109,11 @@ function onOrgAction(cmd) {
                                         effect="plain">
                                     {{ orgStatusMeta(currentOrg.orgStatus).desc || currentOrg.orgStatus }}
                                 </el-tag>
-                                <!-- 作用于当前组织的操作都收在这一个入口里：紧跟在组织名后面，
-                                     图标圆钮与工具栏里的查询 / 新增同一套（plain 描边，不是实心块） -->
-                                <el-tooltip placement="top" content="组织操作"
-                                            :show-after="gd.ui.tooltipDelay">
-                                    <el-dropdown trigger="click" placement="bottom-start"
-                                                popper-class="org-more-menu" @command="onOrgAction">
-                                        <el-button class="op-btn" type="primary" plain circle size="small"
-                                                   :icon="MoreFilled" aria-label="组织操作"/>
-                                        <template #dropdown>
-                                            <el-dropdown-menu>
-                                                <el-dropdown-item command="create" :icon="Plus"
-                                                                  :disabled="isRevoked || isDisabled">新建
-                                                </el-dropdown-item>
-                                                <el-dropdown-item command="rename" :icon="EditPen"
-                                                                  :disabled="isRevoked">更名</el-dropdown-item>
-                                                <el-dropdown-item command="move" :icon="Rank"
-                                                                  :disabled="isRevoked || !currentOrg.parentOrgCode"
-                                                                  :title="currentOrg.parentOrgCode ? '' : '根组织没有上级，无法调整'">
-                                                    移动
-                                                </el-dropdown-item>
-                                                <el-dropdown-item v-if="!isRevoked" command="toggle" divided
-                                                                  :icon="isDisabled ? CircleCheck : CircleClose">
-                                                    {{ isDisabled ? '启用' : '停用' }}
-                                                </el-dropdown-item>
-                                                <el-dropdown-item command="revoke" :icon="Delete" divided
-                                                                  :disabled="isRevoked" class="danger-item">
-                                                    撤销
-                                                </el-dropdown-item>
-                                            </el-dropdown-menu>
-                                        </template>
-                                    </el-dropdown>
+                                <!-- 新建组织入口：跟着组织名走（与旧版「操作 → 新建」同位置），各页签共用 -->
+                                <el-tooltip content="新建组织" placement="top" :show-after="gd.ui.tooltipDelay">
+                                    <el-button class="create-btn" type="primary" plain circle size="small"
+                                               :icon="Plus" :disabled="isRevoked || isDisabled"
+                                               aria-label="新建组织" @click="goCreate"/>
                                 </el-tooltip>
                             </div>
                             <div class="brief-meta">
@@ -330,10 +237,10 @@ function onOrgAction(cmd) {
                     font-weight: 600;
                 }
 
-                // 操作入口：与组织名 / 标签同一行，圆形描边按钮（同工具栏的查询、新增）
-                .op-btn {
-                    flex: none;
-                    margin-left: 2px;
+                .create-btn {
+                    width: 26px;
+                    height: 26px;
+                    padding: 0;
                 }
             }
 

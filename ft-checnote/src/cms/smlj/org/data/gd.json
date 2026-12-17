@@ -32,6 +32,7 @@
     "userIdLen": 6,
     "birthdayLen": 8,
     "orgRemarkMax": 200,
+    "orgFullNameMax": 500,
     "postRemarkMax": 200,
     "userRemarkMax": 500,
     "sortMin": 0,

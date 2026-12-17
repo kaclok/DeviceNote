@@ -122,54 +122,10 @@ class SysX {
         })
     }
 
-    async revokeOrg(paras, signal, onBefore, onAfter) {
-        onBefore?.()
-        ApiX.revokeOrg(paras, signal).then(succ => {
-            onAfter?.(true, succ.data)
-        }).catch(fail => {
-            if (isCanceled(fail)) return
-            onAfter?.(false, fail)
-        })
-    }
-
-    /** 组织属性更新（类型 / 排序 / 备注）。更名走 renameOrg，调整上级走 moveOrg。 */
+    /** 组织统一更新（更名 / 移动 / 停用启用撤销 / 排序 / 全称 / 类型 / 备注 都走这里） */
     async updateOrg(paras, signal, onBefore, onAfter) {
         onBefore?.()
         ApiX.updateOrg(paras, signal).then(succ => {
-            onAfter?.(true, succ.data)
-        }).catch(fail => {
-            if (isCanceled(fail)) return
-            onAfter?.(false, fail)
-        })
-    }
-
-    /** 组织更名：只改名称，后端重算整棵子树全称并记 RENAME 批次 */
-    async renameOrg(paras, signal, onBefore, onAfter) {
-        onBefore?.()
-        ApiX.renameOrg(paras, signal).then(succ => {
-            onAfter?.(true, succ.data)
-        }).catch(fail => {
-            if (isCanceled(fail)) return
-            onAfter?.(false, fail)
-        })
-    }
-
-    /** 调整上级（移动）：编码不变，后端重算子树全称并重建闭包表 */
-    async moveOrg(paras, signal, onBefore, onAfter) {
-        onBefore?.()
-        ApiX.moveOrg(paras, signal).then(succ => {
-            onAfter?.(true, succ.data)
-        }).catch(fail => {
-            if (isCanceled(fail)) return
-            onAfter?.(false, fail)
-        })
-    }
-
-    /** 停用 / 启用：enable=true 恢复为正常，false 置为停用 */
-    async setOrgStatus(paras, enable, signal, onBefore, onAfter) {
-        onBefore?.()
-        const call = enable ? ApiX.enableOrg : ApiX.disableOrg
-        call(paras, signal).then(succ => {
             onAfter?.(true, succ.data)
         }).catch(fail => {
             if (isCanceled(fail)) return

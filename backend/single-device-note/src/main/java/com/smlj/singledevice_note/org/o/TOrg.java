@@ -2,7 +2,6 @@ package com.smlj.singledevice_note.org.o;
 
 import lombok.Data;
 
-import java.time.LocalDateTime;
 
 /**
  * 组织节点，对应 org 库 public.t_org。
@@ -24,14 +23,12 @@ public class TOrg {
     private Integer orgStatus;
     /** 同级排序号，越小越前 */
     private Integer sortNo;
+    /** 当前版本备注（t_org_version.remark；视图 v_org_current 的 remark 列） */
     private String remark;
-    private LocalDateTime createTime;
-    private LocalDateTime updateTime;
-    /**
-     * 与查询起点的层级距离，仅子组织列表接口返回：
-     * 1 = 直接下级，2 = 孙级，依此类推。来自闭包表 t_org_relation.distance，非 t_org 字段。
-     */
-    private Integer distance;
+    /** 当前版本号（v_org_current.version_no，只读展示） */
+    private Integer versionNo;
+    /** 新建版本时的变更说明（非表字段，落 t_org_version.remark） */
+    private String changeRemark;
     /**
      * 该组织在任人数（t_user_org 里 end_time 为空的行数），仅直系子组织列表接口返回，非 t_org 字段。
      */

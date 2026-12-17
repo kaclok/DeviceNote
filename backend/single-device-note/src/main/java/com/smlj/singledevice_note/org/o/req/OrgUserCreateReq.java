@@ -11,7 +11,7 @@ import java.time.LocalDateTime;
  * 已存在则沿用账号，姓名与生日不覆盖 —— 账号是主数据，不在这个入口改。
  * <p>
  * 唯一性口径只有一条：t_user_org.id = userId|orgCode，已存在即「用户已存在」。
- * 不写 t_org_change_batch：人员任职变动不是组织结构变更。
+ * 只留日志，不记组织台账。
  */
 @Data
 public class OrgUserCreateReq {

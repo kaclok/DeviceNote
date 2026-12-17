@@ -43,7 +43,7 @@ public class OrgService {
     /**
      * 某组织的人员分页。
      * isDirect = true       → 只含本组织成员，不展开子部门 / 孙部门；
-     * isDirect = false      → 本组织 + 全部下级组织（闭包表展开）。
+     * isDirect = false      → 本组织 + 全部下级组织（递归展开当前版本树）。
      * isNeedHistory = true  → 含历史任职；false → 只取在任。
      * kw → 姓名 / 工号模糊匹配。
      * initial → 姓名拼音首字母（A~Z），左上字母索引栏用；口径唯一在库函数 py_initial。

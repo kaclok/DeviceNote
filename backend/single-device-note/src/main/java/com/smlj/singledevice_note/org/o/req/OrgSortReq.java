@@ -1,7 +1,6 @@
 package com.smlj.singledevice_note.org.o.req;
 
 import lombok.Data;
-import lombok.EqualsAndHashCode;
 
 import java.util.List;
 
@@ -13,8 +12,7 @@ import java.util.List;
  * 再把整个同级的 sort_no 重写成 1..n —— 顺带把历史遗留的「同级全是 1」规范化掉。
  */
 @Data
-@EqualsAndHashCode(callSuper = true)
-public class OrgSortReq extends OrgOpReq {
+public class OrgSortReq {
     /** 这组行的直接上级 */
     private String parentOrgCode;
     /** 提交顺序对应的页码 / 每页条数（与列表接口同一口径，服务端据此切出这一页） */

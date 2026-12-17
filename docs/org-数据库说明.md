@@ -12,20 +12,19 @@
 
 | # | 表名 | 用途 | 库中是否存在 | 行数 |
 |---|------|------|-------------|------|
-| 1 | `t_org` | 组织主表（树节点） | ✅ | 122 |
-| 2 | `t_org_relation` | 组织闭包关系表（祖先-后代） | ✅ | 400 |
+| 1 | `t_org` | 组织身份 + 当前版本指针（业务字段在 t_org_version，当前态读视图 `v_org_current`） | ✅ | 122 |
 | 3 | `t_user` | 用户主表（工号即主键） | ✅ | 2765 |
 | 4 | `t_user_org` | 人员-组织任职关系 | ✅ | 3093 |
-| 5 | `t_org_change_batch` | 组织变更批次（单据头） | ✅ | 0 |
-| 6 | `t_org_change_relation` | 合并/拆分/替换映射（单据行） | ✅ | 0 |
+| 5 | `t_org_change_batch` | 组织变更批次（单据头）— **12-17 已移除**（脚本 24） | ❌ 已删除 | — |
+| 6 | `t_org_change_relation` | 合并/拆分/替换映射（单据行）— **12-17 已移除**（脚本 24） | ❌ 已删除 | — |
 | 7 | `matrix` | 未知用途，空表 | ⚠️ 待确认 | 0 |
 | 8 | `t_org_leader` | 组织负责人任职历史 | ❌ 未建 | — |
-| 9 | `t_org_version` | 组织架构版本主表 | ❌ 未建 | — |
-| 10 | `t_org_version_detail` | 组织架构版本快照 | ❌ 未建 | — |
+| 9 | `t_org_version` | 组织版本历史（org_name/parent/type/status/org_full_name/remark 按版本存，见 3.8） | ✅ 2026-12-17 | 122 |
+| 10 | `t_org_version_detail` | 原设计整树快照，按 3.8 方案不再需要（改为 25 号的按组织树版本快照） | ❌ 未建（废弃） | — |
 | 11 | `t_org_change_log` | 组织变更日志（仅在设计稿提及） | ❌ 未建 | — |
 
-已建函数：`rebuild_org_relation()`（全量重建闭包表）、`py_initial(text)`（姓名拼音首字母，A~Z / 非汉字 `#`，脚本 `backend/db/org/查询/14 姓名拼音首字母函数.sql`，人员列表左侧字母索引栏用）、`org_full_name_from_company(text)`（组织全称：从所属公司起拼，脚本 `backend/db/org/查询/15 组织全称函数（从所属公司起）.sql`，`org_full_name` 的唯一口径）。
-未建函数：`fn_org_after_insert()`、`fn_move_org()`（设计稿提及的触发器函数，库中不存在任何触发器）。
+已建函数：`py_initial(text)`（姓名拼音首字母，A~Z / 非汉字 `#`，脚本 `backend/db/org/查询/14 姓名拼音首字母函数.sql`，人员列表左侧字母索引栏用）、`org_full_name_from_company(text)`（组织全称：从所属公司起拼，脚本 `backend/db/org/查询/15 组织全称函数（从所属公司起）.sql`，`org_full_name` 的唯一口径）、`org_full_name_preview(varchar, varchar, smallint)`（全称预览）、`org_sync_descendant_full_names(varchar)`（级联同步后代全称，脚本 27，脚本 30 起按实际全称变化生成备注）、`org_path_at / org_path_text_at / org_snapshot_at / org_path_text_by_ids`（时点路径 / 提交快照，脚本 18，见 3.8）；触发器函数 `fn_org_version_apply / fn_org_version_pointer / fn_org_version_guard / fn_org_ver_check`（见 3.8）；读视图 `v_org_current`。（闭包表 `t_org_relation` 与树版本快照已按脚本 26 移除，子树查询改走递归 CTE。）
+未建函数：`fn_org_after_insert()`、`fn_move_org()`（设计稿提及，仍未建；与版本相关的是 3.8 的触发器函数）。
 
 > `py_initial` 的原理与坑：GBK 一级汉字本身按拼音排列，取第一个字的 GBK 双字节值落区间即可（与 MySQL 那套 `CONVERT(... GBK)` 同源）。库里有一条姓名带零宽空格的（`\u200b周文成`），任何转不了 GBK 的字符都会让 `convert_to` 抛异常，所以函数里用 `BEGIN...EXCEPTION` 兜住返回 `#`，并把零宽字符先 `ltrim` 掉 —— 否则一条脏数据能把整页查询打挂。
 > 排序建议配 `collate "zh-x-icu"`（本实例有该 ICU 排序规则，`\u200b` 也不影响），即拼音序；默认 `en_US.UTF-8` 排中文是按码位，不是拼音。
@@ -34,12 +33,11 @@
 
 ## 二、核心模型
 
-三张实体表 + 一张闭包表，四者构成完整的树 + 人模型：
+两张实体表（t_org / t_user）+ 任职关系表 t_user_org 构成树 + 人模型：
 
 ```
 t_org ──parent_org_code──▶ t_org          (自引用，根节点 parent 为 NULL)
   │
-  ├─ t_org_relation (ancestor, descendant, distance)   -- 闭包表，distance=0 自身
   │
   └─ t_user_org (user_id, org_code, is_primary)        -- 任职关系，可一人多岗
          │
@@ -49,7 +47,7 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 要点：
 
 1. **`org_code` / `user_id` 是业务主键**，均为 `varchar`，没有自增 id。编码规则：`org_code` 按层级拼接（4→28 位：根 4 位 + 每级 3 位，最多 9 层），`user_id` 固定 6 位工号。
-2. **`t_org_relation` 是派生数据**，可由 `t_org` 递归全量重建，视为缓存/索引，不是真相源。
+2. **树结构只由 `t_org_version.parent_org_code` 决定**；子树 / 后代查询用递归 CTE 现算（12-17 起不再维护闭包表）。
 3. **`t_user_org.id` 是复合语义主键**，值为 `user_id || '|' || org_code`，由应用层生成（库中 3093/3093 全部符合此规则），不是自增。
 4. **一人多岗**：`uk_user_primary_org` 是**部分唯一索引**（`WHERE is_primary AND end_time IS NULL`），保证"同一人当前只能有一个主组织"，但允许多条非主组织任职同时有效。
 5. **任职是时间区间模型**：`end_time IS NULL` 表示在任；离职/调岗 = 回填 `end_time`，不物理删除。
@@ -58,30 +56,29 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 
 ## 三、字段字典
 
-### 3.1 t_org 组织主表
+### 3.1 t_org 组织主表（身份 + 当前版本号）
+
+> 2026-12-17 **B 方案（二次调整后）**：业务字段全部在 `t_org_version`（见 3.8），`t_org` 只保留身份与当前版本号（`remark` 已按脚本 28 迁到当前版本）。
+> 读当前态统一走视图 `public.v_org_current`（`org_full_name` 取当前版本存储值，`version_remark` 为版本变更说明）。
 
 | 字段 | 类型 | 约束 | 说明 |
 |------|------|------|------|
-| `org_code` | varchar(30) | PK | 组织编码，创建后永久唯一，**不允许重复使用**（撤销后也不复用） |
-| `org_name` | varchar(100) | NOT NULL | 组织名称 |
-| `org_full_name` | varchar(500) | NOT NULL | 组织全称，**从所属公司（`org_type=1`）起**用 `/` 拼到当前组织（如 `陕西金泰化学神木电石有限公司/生产技术部/电石三分厂`）；公司节点只有自己的名字。口径唯一 = 库函数 `org_full_name_from_company(org_code)`，后端新建/更名/移动/合并/拆分都调它重算 |
-| `parent_org_code` | varchar(30) | FK→self, ON DELETE RESTRICT | 直接上级；根节点为 NULL |
-| `org_type` | smallint | CHECK IN (1,2,3,4)（库内仍留 3/4，业务只用 1/2） | 1公司 2部门；原「3 小组」已并入部门，现无数据 |
-| `org_status` | smallint | CHECK IN (1,2,3), 默认 1 | 1正常 2停用 3已撤销 |
-| `sort_no` | integer | 默认 0 | 同级排序 |
-| `remark` | varchar(1000) | | |
-| `create_time` / `update_time` | timestamp | 默认 CURRENT_TIMESTAMP | `update_time` 由 `trg_touch_update_time` 触发器自动刷新，应用层不用再写 |
+| `org_code` | varchar(30) | PK | 组织编码，创建后永久唯一、跨版本不变 |
+| `version_no` | integer | FK→`t_org_version(org_code, version_no)` | 当前版本号 = 该组织当前版本的 `version_no`（同组织内 1,2,3）；**不用自增 `ver_id`**，主键重排/迁移不影响指向。`trg_org_version_pointer` 在插版本后自动回写，`trg_org_version_check` 校验它必须是当前版本 |
 
-### 3.2 t_org_relation 组织闭包表
+> 原字段去向：`org_name / parent_org_code / org_type / org_status / sort_no / remark` → `t_org_version`；
+> `org_full_name` 自 12-17 脚本 27 起存进 `t_org_version`（可手改，名称/上级/类型变化时按规则自动重算并级联下级）。
+> `create_time / update_time` 已按脚本 29 删除（`t_org` 仅剩 `org_code` + `version_no`，视图 `v_org_current` 同步去掉这两列）。
 
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `ancestor_code` | varchar(30) | 祖先，FK→t_org，PK 之一 |
-| `descendant_code` | varchar(30) | 后代，FK→t_org，PK 之一 |
-| `distance` | integer | 层级距离，0=自身，1=直接下级，2=跨两级 |
-| `create_time` | timestamp | |
+### 3.2 组织闭包表（已移除）
 
-约束 `chk_org_relation_self`：`distance=0` 必须自身，`>0` 必须不同。
+> 2026-12-17 按需求移除：`t_org_relation`、`t_org_relation_ver`、`t_org_tree_version` 三张表与
+> `rebuild_org_relation()` / `org_tree_at()` / `org_subtree_at()` / `org_tree_ver_at()` 已全部删除（脚本 26）。
+> 子树 / 后代查询改为按当前版本 `parent_org_code` 的递归 CTE：
+> 子组织在任人数（`queryChildOrgsPage.userCount`）、人员列表 `is_direct=false` 展开、
+> 撤销前的子树在任人数（`countActiveUsersInTree`）、移动防环（`countSubtreeHits`）均已改写。
+> 历史时点路径仍由 3.8 的 `org_path_at / org_path_text_at / org_snapshot_at` 提供。
+
 
 ### 3.3 t_user 用户主表
 
@@ -114,29 +111,12 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 
 **「必须有主职」由谁保证**：`uk_user_primary_org` 只禁止"多于一条"，管不了"一条都没有"。缺的另一半由约束触发器 `trg_user_need_primary_org` 承担 —— 事务**提交时**若某人仍有在任任职却无在任主职，直接拒绝提交。详见第九节。
 
-### 3.5 t_org_change_batch 变更批次
+### 3.5 / 3.6 组织变更台账（已移除）
 
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `batch_no` | varchar(50) PK | 批次号 |
-| `change_type` | varchar(30) | CHECK IN `CREATE/RENAME/MOVE/MERGE/SPLIT/CANCEL` |
-| `change_title` | varchar(200) | 如"2024年Q1营销部门合并" |
-| `batch_status` | varchar(20) | 默认 `DRAFT`；`DRAFT → APPROVED → EXECUTED`，任意阶段可 `CANCELLED` |
-| `execute_user_id` | varchar(30) | 变更执行人 |
-| `effective_time` | timestamp NOT NULL | 生效时间 |
-| `execute_time` | timestamp | 实际执行时间 |
-| `remark` | varchar(1000) | |
-
-### 3.6 t_org_change_relation 变更映射
-
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `id` | bigint | IDENTITY 自增（库中唯一用自增的表） |
-| `batch_no` | varchar(50) | FK→t_org_change_batch |
-| `source_org_code` | varchar(30) | FK→t_org，原部门 |
-| `target_org_code` | varchar(30) | FK→t_org，目标部门 |
-| `relation_type` | smallint | CHECK IN (1,2,3)：1 MERGE 2 SPLIT 3 REPLACE |
-| 约束 | | `source <> target` |
+> 2026-12-17 按需求**暂时移除**组织变更记录（台账）功能：`t_org_change_batch` / `t_org_change_relation` 两张表已 `drop`，
+> `t_org_version.batch_no` 列同步删除，后端 `OrgChangeType / TOrgChangeBatch / TOrgChangeRelation / OrgOpReq`、`record()`、`insertChangeBatch / insertChangeRelations` 全部删除，
+> 各接口不再返回 `batchNo`（返回 `{orgCode}`）。脚本 `24 移除组织变更台账（删change表+batch_no列）.sql`；专用建表脚本 `2`、`10` 也已删除。
+> 以后要恢复，按 `2 → 10` 原脚本 + 版本表补 `batch_no` 列 + 后端 `record()` 重新接线即可。
 
 ### 3.7 matrix（待确认）
 
@@ -144,17 +124,85 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 
 ---
 
+### 3.8 组织版本历史（B 方案，2026-12-17 改造）
+
+> 目的：组织改名 / 调上级 / 改类型 / 停用撤销之后，**之前提交的审批单**仍显示提交那一刻的名称与路径。
+> 2026-12-17 二次改造为 **B 方案**：`t_org` 只留身份 + 当前版本指针（3.1），org 信息全在 `t_org_version`；读当前态走视图 `v_org_current`。
+> 脚本：`18`（建版本表/函数/回填，初版 A）→ `19`（切到 B：搬字段/约束、改触发器与函数、建视图）→ `21`（sort_no 进版本表、指针 `cur_ver_id` 改版本号）→ `22`（版本号列定名 `ver_no`）→ `23`（再定名 `version_no`，与版本表同名）→ `27`（全称/备注进版本）→ `28`（备注改为版本层存储、原地修改不升版本）→ `29`（删除 `t_org` 的 `create_time / update_time`）→ `30`（版本备注统一格式「修改内容：旧值 -> 新值」，级联函数按实际全称变化生成备注）。原设计稿 `t_org_version_detail`（整树快照）废弃。
+
+**t_org_version 字段**
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `ver_id` | bigint IDENTITY PK | 版本主键；审批单快照引用它 |
+| `org_code` | varchar(30) | FK→`t_org(org_code)`，业务编码跨版本不变 |
+| `org_name` | varchar(100) | 该版本的名称 |
+| `parent_org_code` | varchar(30) | 该版本的直接上级编码（根为 NULL），FK→`t_org(org_code)` |
+| `org_type` / `org_status` | smallint | 该版本的类型 / 状态（`org_type` 可改且决定「从所属公司起」口径，所以也进版本） |
+| `sort_no` | integer | 该版本的同级排序号（0 起；改排序 = 新版本） |
+| `org_full_name` | varchar(500) | 该版本的组织全称（可手动修改；缺省由触发器/服务按规则推导并级联下级） |
+| `remark` | varchar(1000) | **备注 / 变更说明**：自动生成的格式为「修改内容：旧值 -> 新值」（如 `调整顺序：2 -> 3`、`组织名称：A -> B；组织全称：X/A -> X/B`，多项用 `；` 分隔，空值写 `空`）；也可 `changeRemark` 传入；**仅修改备注时原地更新当前版本，不升版本号**（脚本 28） |
+| `valid_from` / `valid_to` | timestamptz | 半开区间 `[valid_from, valid_to)`；当前版本 `valid_to = 'infinity'` |
+| `version_no` | int | 同一 org_code 内的版本序号（1 起） |
+| `recorded_at` | timestamptz | 写入时刻（与 valid_from 区分） |
+
+**约束 / 索引**（原来挂在 t_org 上的规则迁到版本表，只认当前版本）
+
+- `ex_org_version_no_overlap`（同 org_code 区间不重叠，GiST exclusion，需 btree_gist）、`uq_org_version_current`（同 org_code 至多一条 `valid_to='infinity'`）、`uq_org_version_no(org_code, version_no)`
+- `chk_org_version_type`（1~4）/ `chk_org_version_status`（1/2/3）/ `chk_org_version_not_self`；`fk_org_version_org`、`fk_org_version_parent`；`fk_org_version_no (org_code, version_no) → t_org_version(org_code, version_no)`
+- 辅助索引 `idx_org_version_parent` / `idx_org_version_name`（均只建当前版本）
+
+> 12-02 的并发加固（`org_lock` 咨询锁、同级重名/根重名/一人一在任主职唯一索引、`seq_org_change_batch` 批次号序列）已于 12-17 回滚（脚本 `20 回滚并发加固…sql`），应用代码本就不依赖；重名与「一人一主职」回到只靠应用层校验。版本机制自身的约束（区间不重叠 / 当前版本唯一 / 版本号唯一）保留。
+
+**写入口：往 t_org_version 插一行 = 成为新当前版本**（任何组织改动都会生成一条新版本；全称或变更说明为 null 时由 `fn_org_version_apply` 补默认值）
+
+| 触发器（函数） | 时机 | 作用 |
+|---|---|---|
+| `trg_org_version_apply`（`fn_org_version_apply`） | BEFORE INSERT | 按 org_code 加咨询锁；`org_full_name` 为空时按「公司/根=名称，部门=上级全称/名称」推导；`remark` 为空补「数据变更」；收口旧版、补 `valid_from/valid_to/version_no`；显式非 infinity 的 `valid_to` 视为历史补录 |
+| `trg_org_version_pointer`（`fn_org_version_pointer`） | AFTER INSERT | 把 `t_org.version_no` 写成新版本的 `version_no` |
+| `trg_org_version_guard`（`fn_org_version_guard`） | BEFORE UPDATE/DELETE | 历史只追加：禁删；只允许把当前版本 `valid_to` 收口，其余字段不可改 |
+| `trg_org_version_check`（`fn_org_version_check`） | BEFORE INSERT/UPDATE OF version_no ON t_org | 指针（org_code, version_no）必须命中本组织 `valid_to='infinity'` 的那条版本 |
+
+**后端写路径**（`OrgDao.xml` / `OrgChangeService`，已随 B 方案改完）
+
+| 操作 | 写法 |
+|---|---|
+| 新建 | `insertOrg`（身份）+ `insertOrgVersion`（首版，说明「新建组织」） |
+| **统一更新** | `insertOrgVersionPatch`：更名 / 移动 / 停用启用撤销 / 排序 / 全称 / 类型 全在一个接口 `/x/org/update`；只要有任何真实改动就插一条新版本（`version_no+1`），说明落 `remark`（「修改内容：旧值 -> 新值」）；`org_full_name` 手改或按规则重算，变化时调 `org_sync_descendant_full_names` 级联给下级各产新版本（备注由函数生成 `组织全称：old -> new`） |
+| ~~合并 / 拆分~~ | **已移除**（12-17）：接口 `/x/org/merge`、`/x/org/split`、服务方法、`OrgMergeReq`/`OrgSplitReq` 及专用 DAO/SQL（`queryChildCodes`、`insertOrgVersionMove`、`insertOrgVersionStatus`、人员迁移等）全部删除 |
+| 备注 | 直接 `updateOrgVersionRemark` 原地改当前版本 `t_org_version.remark`（脚本 28 后 `t_org.remark` 已删除），**不升版本号** |
+| 读 | 所有读 SQL 的 `t_org` 改为 `v_org_current` |
+
+`refreshFullNameTree` 已删除；全称改为按版本存储（脚本 27），由统一更新级联维护。
+**闭包表 `t_org_relation` 与树版本快照（`t_org_tree_version` / `t_org_relation_ver`）已移除**（脚本 26）；当前子树按 `parent_org_code` 递归 CTE 查询，历史时点路径仍用 `org_path_at / org_path_text_at`。
+
+**当前态视图 `public.v_org_current`**
+
+`t_org o JOIN t_org_version v ON v.org_code = o.org_code AND v.version_no = o.version_no`，列：`org_code, ver_id, version_no, org_name, org_full_name, parent_org_code, org_type, org_status, sort_no, remark(当前版本备注)`（`org_full_name`、`remark` 取版本表存储值）。
+
+**时点查询函数**（同一 `p_as_of` 贯穿祖先链，不会出现「下级旧版、上级新版」错位）
+
+| 函数 | 用途 |
+|---|---|
+| `org_path_at(org_code, as_of)` | 时点版本链：lvl=0 叶子 → 逐级向上；每级返回 ver_id/名称/上级/类型/状态/区间；防环 + 深度上限 20；缺版本返回空 |
+| `org_path_text_at(org_code, as_of, from_company=false)` | 时点路径文案 `A/B/C`；`from_company=true` 从「当时的所属公司（org_type=1）」起拼（`org_full_name` 口径的历史版） |
+| `org_snapshot_at(org_code, as_of=now())` | **提交审批单时调一次**：返回 jsonb `{org_code, as_of, exists, leaf_ver_id, leaf_version_no, path_ver_ids(根→叶), path_names, path_text, company_path_text}` |
+| `org_path_text_by_ids(bigint[])` | 用快照里的 `path_ver_ids` 还原文案（不查时间、不递归） |
+
+**审批单怎么存**：提交事务里对每个涉及的组织调 `org_snapshot_at(org_code, now())`，把返回 jsonb 存到单据列（或拆 `*_ver_id` + `*_path_ver_ids bigint[]` + `*_path_text`）。展示/导出直接读快照，组织之后改名/移动/撤销都不变。若第三方 OA 表单不能加字段，退化为存 `org_code + 提交时间`，展示端调 `org_path_text_at(code, 提交时间, true)`，前提是时间线只追加、不补录改历史生效时间。
+
+**回填与局限**：122 个组织各 1 条当前版本（`valid_from` 均为 2026-11-28 09:52:57+08，回填时取自原 `t_org.create_time`）；版本启用（12-17）之前的改名/移动无从还原，更早时点会落到这条首版上（显示当前名）。
+
+**边界**：`move` 只给被移动节点建新版本（改它自己的 parent），后代不复制版本；后代的历史路径靠同一 as_of 沿 parent 链取上级版本自动还原。统一更新里的停用 / 启用 / 撤销 / 调上级也都是「插一条换对应字段的版本」，走同一套机制。
+
 ## 四、枚举字典（统一口径）
 
 | 域 | 字段 | 值 |
 |----|------|-----|
-| 组织类型 | `t_org.org_type` | 1 公司 · 2 部门（原 3 小组已并入部门；库 CHECK 仍留 3/4，代码只认 1/2） |
-| 组织状态 | `t_org.org_status` | 1 正常 · 2 停用 · 3 已撤销 |
+| 组织类型 | `t_org_version.org_type` | 1 公司 · 2 部门（原 3 小组已并入部门；库 CHECK 仍留 3/4，代码只认 1/2） |
+| 组织状态 | `t_org_version.org_status` | 1 正常 · 2 停用 · 3 已撤销 |
 | 账号状态 | `t_user.user_status` | 1 正常 · 2 禁用 · 3 锁定 |
 | 任职类型 | `t_user_org.employment_type` | 1 正式 · 2 兼职 · 3 借调 · 4 临时 |
-| 变更类型 | `t_org_change_batch.change_type` | CREATE · RENAME · MOVE · MERGE · SPLIT · CANCEL |
-| 变更状态 | `t_org_change_batch.batch_status` | DRAFT · APPROVED · EXECUTED · CANCELLED |
-| 变更关系 | `t_org_change_relation.relation_type` | 1 MERGE · 2 SPLIT · 3 REPLACE |
 
 ---
 
@@ -163,30 +211,32 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 **唯一性/排他**（⚠️ 2026-11-28 15:5x 复核，与最初建档时已不同，见下方“现状偏差”）
 
 - `t_org_pkey(org_code)`、`t_user_pkey(user_id)`、`pk_org_relation(ancestor_code, descendant_code)`
-- `t_org_change_relation` 的 `id` 是 `GENERATED ALWAYS AS IDENTITY`（注意：是 ALWAYS，插入时不能显式给 id）
+- （12-17 B 方案）版本表：`uq_org_version_current`、`uq_org_version_no`、`ex_org_version_no_overlap`（见 3.8）
 
 **外键现状**
 
 | 关系 | 状态 |
 |------|------|
-| `t_org.parent_org_code → t_org.org_code` | ✅ ON DELETE RESTRICT |
-| `t_org_relation.ancestor/descendant → t_org` | ✅ ON DELETE RESTRICT |
+| `t_org_version.parent_org_code → t_org.org_code` | ✅ 原 `t_org` 上的自引用 FK 迁到版本表（12-17） |
+| `t_org_version.org_code → t_org.org_code` | ✅ 每个版本都挂在身份表上 |
+| `t_org (org_code, version_no) → t_org_version (org_code, version_no)` | ✅ 当前版本指针（循环引用，删除组织需先清指针与版本） |
 | `t_user_org.user_id → t_user.user_id` | ✅ ON DELETE RESTRICT，**不可延迟（插入即校验）** |
 | `t_user_org.org_code → t_org.org_code` | ❌ **库中不存在** |
 
 **查询索引**
 
-- 树：`idx_org_parent`、`idx_org_type_status`、`idx_org_status`、`idx_org_name`
-- 闭包：`pk_org_relation`、`idx_org_relation_descendant`、`idx_org_relation_ancestor_distance`
+- 树：原 `idx_org_parent / idx_org_type_status / idx_org_status / idx_org_name` 随字段迁走，改为版本表上的 `idx_org_version_parent`、`idx_org_version_name`（只建当前版本）
 - 人员：❌ `t_user_org` **当前一条索引都没有**
 
 **触发器**
 
 | 触发器 | 表 | 时机 | 作用 |
 |--------|----|------|------|
-| `trg_auto_refresh_time` | `t_org`、`t_user` | `BEFORE UPDATE FOR EACH ROW` | 刷新 `update_time`（`fn_auto_refresh_time`，用 jsonb 动态赋值） |
+| `trg_auto_refresh_time` | `t_user` | `BEFORE UPDATE FOR EACH ROW` | 刷新 `update_time`（`fn_auto_refresh_time`，用 jsonb 动态赋值）；`t_org` 上的实例已按脚本 29 摘除 |
+| `trg_org_version_apply` / `trg_org_version_pointer` / `trg_org_version_guard` | `t_org_version` | BEFORE/AFTER INSERT、BEFORE UPDATE/DELETE | 版本写入/指针/历史保护，见 3.8 |
+| `trg_org_version_check` | `t_org` | BEFORE INSERT/UPDATE OF `version_no` | 校验当前版本指针合法（命中本组织当前版本） |
 
-闭包表 `t_org_relation` 仍不会自动维护，需手动调 `rebuild_org_relation()`。
+闭包表已移除：没有需要重建的派生表，树结构以 `t_org_version.parent_org_code` 为准。
 
 **⚠️ 现状偏差（2026-11-28 15:50 复核，必须知道）**
 
@@ -198,9 +248,9 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 | `uk_user_primary_org`（在任主职 ≤ 1） | 有 | ❌ 无 |
 | `trg_user_need_primary_org`（在任主职 ≥ 1，延迟校验） | 有 | ❌ 无 |
 | `t_user_org.org_code → t_org` 外键 | 有 | ❌ 无 |
-| `trg_touch_update_time` | 有 | 换成了 `trg_auto_refresh_time`（功能等价） |
+| `trg_touch_update_time` | 有 | 换成了 `trg_auto_refresh_time`（功能等价；`t_org` 上已按脚本 29 摘除） |
 
-后果：**“一人一主职”现在完全没有数据库兜底**，只能靠应用层（`OrgChangeService` 的合并逻辑已按此自校验，见 9.4）。恢复脚本：主键与索引用 `1 组织主表及组织关系表.sql` / `3 人员组织任职关系表.sql` 里的定义，主职唯一用 `9 人员必须有在任主职.sql`（需连 `uk_user_primary_org` 一起建）。**没有你的确认我没有擅自加回**。
+后果：**“一人一主职”现在完全没有数据库兜底**，只能靠应用层校验（原合并逻辑的自校验已随合并接口一并移除，见 9.4）。恢复脚本：主键与索引用 `1 组织主表及组织关系表.sql` / `3 人员组织任职关系表.sql` 里的定义，主职唯一用 `9 人员必须有在任主职.sql`（需连 `uk_user_primary_org` 一起建）。**没有你的确认我没有擅自加回**。
 
 ---
 
@@ -220,7 +270,6 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 | 多岗人数 | 156 | 同时在 ≥2 个组织任职 |
 | 已结束任职 | 0 | 种子数据无离职 |
 | 孤立用户 / 主组织异常 / 悬空引用 | 0 / **1（存量）** / 0 | 工号 `033922` 郭一鸣 3 条任职全非主职；新写入已被 `trg_user_need_primary_org` 拦住，存量需人工指定主职（见 9.2） |
-| 闭包表完整性 | 400 / 400 | 与递归应有行数完全一致 |
 | 密码 | 2921 条全部 BCrypt `$2a$10$` | |
 | `mobile` | 2921 条全为 8 位数字（如 `19811128`） | ⚠️ **是生日不是手机号**，种子数据特征 |
 | `create_by` / `update_by` | 全空 | |
@@ -232,11 +281,11 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 
 | # | 差异 | 影响 |
 |---|------|------|
-| 1 | `t_org_leader`、`t_org_version`、`t_org_version_detail`、`t_org_change_log` 四张表未建 | 负责人、版本快照、变更日志这三块功能暂时没有落点 |
+| 1 | `t_org_leader`、`t_org_change_log` 未建；`t_org_version` 已按 3.8 按组织逐版本落地（`t_org_version_detail` 整树快照废弃） | 负责人 / 变更日志两块仍无落点；版本已落地 |
 | 2 | ~~`t_user_org.user_id` 外键缺失~~ → 已补 `fk_user_org_user`（2026-11-28 下午） | 已无风险；但不可延迟，导入必须先 `t_user` 后 `t_user_org` |
 | 3 | `chk_org_type` 库中放开了 4，脚本是 1-3；`t_org_version_detail` 也校验 1-4 | 第 4 类是什么没定义，建议要么补齐语义要么收回 1-3 |
 | 4 | 变更单据 `change_type` / `batch_status` 用 varchar + CHECK | 与 `docs/数据库设计规范.md`（状态/类型列一律 smallint）不一致；单据类可解释为例外，但需明确 |
-| 5 | 闭包表无触发器，只有手动 `rebuild_org_relation()` | 组织增删改后如不重建，`t_org_relation` 会失真；这是后续实现的**核心一致性风险** |
+| 5 | ~~闭包表无触发器~~ | ✅ 已移除闭包表（脚本 26），不再存在派生表失真问题 |
 | 6 | `matrix` 表空且无注释 | 用途不明 |
 | 7 | `org` 数据源只配在 `application-deploy.yml`，`application-dev.yml` 里没有 | 本地 dev 跑不起来，需补一段 |
 
@@ -249,7 +298,7 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 - 控制器：新建 `logic/controller/COrg.java`，`@RequestMapping("/org")`，与 `CCbsBiz` 平级；`CUserOrg.java` 目前是空壳（`@RequestMapping("/x")`），可废弃或改作它用。
 - DAO：`logic/o/vo/table/dao/TOrgDao.java` + `resources/xmlMapper/TOrgDao.xml`，与现有 `TCbs*Dao` 同构。
 - 跨库：DAO 上 `@DS("org")`。
-  ⚠️ **`@DS` 与 `@Transactional` 同时使用时切换会失效**（本项目既有坑），跨库写操作不要指望单事务，改为"先写 org 库、再重建闭包"的分步提交。
+  ⚠️ **`@DS` 与 `@Transactional` 同时使用时切换会失效**（本项目既有坑），跨库写操作不要指望单事务，改为"先写 org 库、再查是否需要补写"的分步提交。
 - 分页沿用项目既有口径：入参 `pageNo/pageSize`（默认 14，上限 200），出参 `{rows,total,pageNo,pageSize}`。
 - 空集返回注意 `spring.jackson.default-property-inclusion: NON_EMPTY` 会把空数组字段整个吞掉。
 
@@ -257,37 +306,30 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 
 > 已实现（2026-11-28）：
 >
-> - `GET /x/org/children?org_code=&is_direct_children=` —— `is_direct_children` 默认 `true`（直系下级），`false` 时返回以该组织为根的全部后代；走 `t_org_relation` 一次 join，不做递归，按 `distance` 分层 + 层内 `sort_no` 排序（父节点必在子节点前）。
-> - `GET /x/org/users?org_code=&is_direct=&is_need_history=&kw=&initial=&pageNo=&pageSize=` —— 某组织的人员列表（**已分页**）。`is_direct` 默认 `true` = 只要挂在本组织的人（不含子部门/孙部门），`false` = 本组织 + 全部下级组织（`t_org_relation` 展开）；`is_need_history` 默认 `true` = 含历史任职，`false` = 只要在任（`end_time is null`）；`kw` 匹配姓名/工号；`initial` 是姓名拼音首字母（A~Z 或 `#`，只接单个合法字符，其它值当不筛），口径 = 库函数 `py_initial`。一条记录 = 一条任职（`uoId` = `t_user_org.id`），兼岗的人在多个组织下各出现一次；直系模式主职在前，展开模式先按 `distance`/`sort_no`/`org_code` 分桶让同部门的人聚在一起，桶内按姓名拼音（`collate "zh-x-icu"`）。出参 `{rows,total,pageNo,pageSize}` —— 不再回吐「有哪些字母」：索引栏是前端固定清单（全部 + 23 个字母），选哪个就传 `initial` 筛哪个，没人也是空列表 + 一句提示，不把字母从栏里抽走。
-> - `POST /x/org/user/update` —— **改一条任职**（人员列表行内编辑 / 人员资料「账号信息」页签）：`{uoId, employmentType, startTime, endTime, isPrimary, remark}`。`uoId` = 该行 `t_user_org.id`；`employmentType` 只接受 1 正式 / 2 兼职 / 3 借调 / 4 临时；`startTime` 必填；`endTime` 传 `null` 表示改回「在任」（后端把列显式写成 `null`，所以能把离任撤回）；`isPrimary` 传 `null` = 这一项不动（老前端只提交三项时行为不变）。`remark` 是任职备注，`null` = 不改、**空串 = 清空**（与 `endTime` 的 null = 改回在任语义相反，所以库里单开一条 `updateUserPostRemark` 语句写它，不并进那条五列 update）。五项与库中一致返回 400「提交值与当前一致」，避免无意义写。**主职是「一人一主职」的唯一写入口**：置 `true` 时同一事务内先 `clearOtherPrimary` 把他其它在任主职降为兼职再置本条，返回 `{uoId, isPrimary, demoted}`（`demoted` = 被他这次置主职降级的条数）；`isPrimary=false` 或结束 `isPrimary` 的那条，若同人无其它在任主职则 400（会留下「有任职却无主职」的人，库上已无 `uk_user_primary_org` / `trg_user_need_primary_org` 兜底）；已离任（新 `endTime` 非空）的任职不能置为主职。不写 `t_org_change_batch` —— 人员任职变动不是组织结构变更，混进组织台账会让批次追溯变糊，变更只留日志。
-> - `POST /x/org/user/create` —— **新增人员**（人员列表工具栏「+」→ `/home/user-add` 人员资料页）：`{orgCode, userId, userName, mobile, userStatus, userRemark, employmentType, startTime, isPrimary, remark}`。工号在 `t_user` 里不存在时连带建账号（`pwd` 过 `PwdUtil.encrypt` 写初始口令 `123456`；`user_status` 取 `userStatus`（默认 1），`remark` 取 `userRemark`（不传则记「组织架构新增」）），已存在则**沿用原账号**、不覆盖姓名 / 生日 / 状态 / 备注（账号是主数据，不从这个入口改）。判重只看 `t_user_org.id = user_id|org_code`：已存在即 400「用户已存在」（若那条是**已离任的历史任职**，文案补一句「该组织下有历史任职，不能重复添加」—— 历史行同样占着主键 id，想再回来只能清空它的 `end_time`）。`userId` 必须是 6 位数字；`mobile` 是账号表里 HR 口径的 8 位生日（`yyyyMMdd`，不是手机号），填了必须 8 位；`userStatus` 只接 1/2/3；`employmentType` 默认 1；`startTime` 默认当前时间。已停用 / 已撤销的组织拒收新人（与「停用后不接收新下级」同一口径）。主职沿用 `user/update` 的口径：`isPrimary` 不传时按「他还没有主职」推断，传 `true` 且已有在任主职则同一事务里先把旧的降为兼职（返回 `demoted` 条数），传 `false` 而他没有别的在任主职则 400「本次任职必须设为主职」。返回 `{uoId, userId, userName, userCreated, isPrimary, demoted, initPwd?}`（`initPwd` 仅在新建账号时返回）。不写 `t_org_change_batch`。
+> - `GET /x/org/children?org_code=&is_direct_children=` —— `is_direct_children` 默认 `true`（直系下级），`false` 时返回以该组织为根的全部后代；按 `parent_org_code` 递归 CTE 展开，按层（distance）+ 层内 `sort_no` 排序（父节点必在子节点前）。
+> - `GET /x/org/users?org_code=&is_direct=&is_need_history=&kw=&initial=&pageNo=&pageSize=` —— 某组织的人员列表（**已分页**）。`is_direct` 默认 `true` = 只要挂在本组织的人（不含子部门/孙部门），`false` = 本组织 + 全部下级组织（递归 CTE 展开）；`is_need_history` 默认 `true` = 含历史任职，`false` = 只要在任（`end_time is null`）；`kw` 匹配姓名/工号；`initial` 是姓名拼音首字母（A~Z 或 `#`，只接单个合法字符，其它值当不筛），口径 = 库函数 `py_initial`。一条记录 = 一条任职（`uoId` = `t_user_org.id`），兼岗的人在多个组织下各出现一次；直系模式主职在前，展开模式先按 `distance`/`sort_no`/`org_code` 分桶让同部门的人聚在一起，桶内按姓名拼音（`collate "zh-x-icu"`）。出参 `{rows,total,pageNo,pageSize}` —— 不再回吐「有哪些字母」：索引栏是前端固定清单（全部 + 23 个字母），选哪个就传 `initial` 筛哪个，没人也是空列表 + 一句提示，不把字母从栏里抽走。
+> - `POST /x/org/user/update` —— **改一条任职**（人员列表行内编辑 / 人员资料「账号信息」页签）：`{uoId, employmentType, startTime, endTime, isPrimary, remark}`。`uoId` = 该行 `t_user_org.id`；`employmentType` 只接受 1 正式 / 2 兼职 / 3 借调 / 4 临时；`startTime` 必填；`endTime` 传 `null` 表示改回「在任」（后端把列显式写成 `null`，所以能把离任撤回）；`isPrimary` 传 `null` = 这一项不动（老前端只提交三项时行为不变）。`remark` 是任职备注，`null` = 不改、**空串 = 清空**（与 `endTime` 的 null = 改回在任语义相反，所以库里单开一条 `updateUserPostRemark` 语句写它，不并进那条五列 update）。五项与库中一致返回 400「提交值与当前一致」，避免无意义写。**主职是「一人一主职」的唯一写入口**：置 `true` 时同一事务内先 `clearOtherPrimary` 把他其它在任主职降为兼职再置本条，返回 `{uoId, isPrimary, demoted}`（`demoted` = 被他这次置主职降级的条数）；`isPrimary=false` 或结束 `isPrimary` 的那条，若同人无其它在任主职则 400（会留下「有任职却无主职」的人，库上已无 `uk_user_primary_org` / `trg_user_need_primary_org` 兜底）；已离任（新 `endTime` 非空）的任职不能置为主职。只留日志。
+> - `POST /x/org/user/create` —— **新增人员**（人员列表工具栏「+」→ `/home/user-add` 人员资料页）：`{orgCode, userId, userName, mobile, userStatus, userRemark, employmentType, startTime, isPrimary, remark}`。工号在 `t_user` 里不存在时连带建账号（`pwd` 过 `PwdUtil.encrypt` 写初始口令 `123456`；`user_status` 取 `userStatus`（默认 1），`remark` 取 `userRemark`（不传则记「组织架构新增」）），已存在则**沿用原账号**、不覆盖姓名 / 生日 / 状态 / 备注（账号是主数据，不从这个入口改）。判重只看 `t_user_org.id = user_id|org_code`：已存在即 400「用户已存在」（若那条是**已离任的历史任职**，文案补一句「该组织下有历史任职，不能重复添加」—— 历史行同样占着主键 id，想再回来只能清空它的 `end_time`）。`userId` 必须是 6 位数字；`mobile` 是账号表里 HR 口径的 8 位生日（`yyyyMMdd`，不是手机号），填了必须 8 位；`userStatus` 只接 1/2/3；`employmentType` 默认 1；`startTime` 默认当前时间。已停用 / 已撤销的组织拒收新人（与「停用后不接收新下级」同一口径）。主职沿用 `user/update` 的口径：`isPrimary` 不传时按「他还没有主职」推断，传 `true` 且已有在任主职则同一事务里先把旧的降为兼职（返回 `demoted` 条数），传 `false` 而他没有别的在任主职则 400「本次任职必须设为主职」。返回 `{uoId, userId, userName, userCreated, isPrimary, demoted, initPwd?}`（`initPwd` 仅在新建账号时返回）。
 > - `GET /x/user/get?user_id=` —— **人员资料**（`t_user` 那一行）：工号 / 姓名 / 出生日期 / 账号状态 / 备注 + 创建、更新、最后登录、口令更新时间戳。`pwd` 在服务层置空，不外发。
-> - `GET /x/user/exists?user_id=` —— **检测工号是否已有账号**（新增人员页工号框后的「检测」按钮）：不存在是**合法结果**（200 + `{exists:false}`），不要拿 `/x/user/get` 的「账号不存在」失败来判别；存在时返回 `{exists:true, userId, userName, userStatus, postCount}`，`postCount` = 该工号名下任职条数（含历史），用来让人先确认「是这个人」再提交；`user_id` 为空 → 400。只读，不写库、不写变更批次。
-> - `POST /x/user/update` —— **改人员资料**：`{userId, userName, mobile, userStatus, remark}`。与 `/x/org/user/update`（改任职）分工明确：这里改「他是谁」，那里改「他挂在哪个部门」。工号是主键不在这里改；四项与库中一致返回 400「提交值与当前一致，没有需要修改的内容」。不写 `t_org_change_batch`。
+> - `GET /x/user/exists?user_id=` —— **检测工号是否已有账号**（新增人员页工号框后的「检测」按钮）：不存在是**合法结果**（200 + `{exists:false}`），不要拿 `/x/user/get` 的「账号不存在」失败来判别；存在时返回 `{exists:true, userId, userName, userStatus, postCount}`，`postCount` = 该工号名下任职条数（含历史），用来让人先确认「是这个人」再提交；`user_id` 为空 → 400。只读，不写库。
+> - `POST /x/user/update` —— **改人员资料**：`{userId, userName, mobile, userStatus, remark}`。与 `/x/org/user/update`（改任职）分工明确：这里改「他是谁」，那里改「他挂在哪个部门」。工号是主键不在这里改；四项与库中一致返回 400「提交值与当前一致，没有需要修改的内容」。
 > - `GET /x/user/orgs?user_id=` —— **该工号的全部任职**（含历史与跨部门兼岗），人员资料页「账号信息」页签的数据源。与人员列表共用 `userOrgSelect` 列口径（含 `orgName` / `orgFullName` / 主职 / 类型 / 起止 / `remark` 任职备注），排序：在任优先 → 主职优先 → 开始时间倒序 → 组织编码。这一页主职 / 任职类型 / 结束时间 / 任职备注可就地改，保存仍走 `POST /x/org/user/update` 逐条提交（带主职 / 离任的整套校验）；所属组织与开始时间在这一页只读。出参没有 `initials`，字母索引栏是前端固定清单。
-> - `GET /x/org/childrenPage?org_code=&pageNo=&pageSize=` —— **直系子组织列表（已分页）**，只取 `parent_org_code = org_code` 且未撤销（`org_status <> 3`），按 `sort_no, org_code` 排序。每行多带 `userCount`（**该组织及其全部下级的在任人数**：`t_user_org` 里 `end_time is null` 按 `user_id` 去重，join 闭包表 `t_org_relation` 取子树 —— 公司/部门节点本身基本不直接挂人，只数直系会全是 0；一人多岗跨部门兼职能命中同一祖先，故必须去重而不是数任职条数）。顺序靠**拖拽整行**调整，走 `POST /x/org/sort`（见下），不再行内编辑 `sort_no`；改名连带重算整棵子树 `org_full_name`（批次 `RENAME`），入口在概要行「更名」按钮。出参同 `{rows,total,pageNo,pageSize}`。
+> - `GET /x/org/childrenPage?org_code=&pageNo=&pageSize=` —— **直系子组织列表（已分页）**，只取 `parent_org_code = org_code` 且未撤销（`org_status <> 3`），按 `sort_no, org_code` 排序。每行多带 `userCount`（**该组织及其全部下级的在任人数**：`t_user_org` 里 `end_time is null` 按 `user_id` 去重，递归 CTE 取子树 —— 公司/部门节点本身基本不直接挂人，只数直系会全是 0；一人多岗跨部门兼职能命中同一祖先，故必须去重而不是数任职条数）。顺序靠**拖拽整行**调整，走 `POST /x/org/sort`（见下），不再行内编辑 `sort_no`；改名走「更名」子路由（插新版本，全称视图现算），入口在概要行「更名」按钮。出参同 `{rows,total,pageNo,pageSize}`。
 > - `GET /x/org/all?is_need_revoked=` —— 全量组织（默认排除已撤销），供前端一次建树；百余个节点，比逐层懒加载快，搜索/展开都在前端本地做。
 > - `GET /x/org/get?org_code=` —— 单个组织详情（编辑面板回显），不存在时 `data` 为空。
 >
-> 变更类接口（2026-11-28 实现，全部 `POST`，一个调用 = 一个事务 = 一个变更批次，返回 `{batchNo, orgCode}`）：
+> 变更类接口（2026-11-28 实现，全部 `POST`，一个调用 = 一个事务；12-17 起不再写变更台账，返回 `{orgCode}`）：
 >
-> | 接口 | 语义 | 批次 `change_type` | 映射行 |
-> |------|------|-------------------|--------|
-> | `/x/org/create` | 新建；`org_code` 可不传（服务端按「上级编码 + 3 位序号」生成），传了也必须是同一形态且全表唯一（含已撤销的组织），序号 001~999；`sort_no` 缺省取编码里的序号，`org_full_name` 落库后按库函数 `org_full_name_from_company` 重算（公司节点 = 自己的名字，部门 = 公司/…/本部门）；`orgStatus` 接受 1 正常（默认）/ 2 停用 / 3 已撤销（终态，建好不在树中显示，用于补录历史组织）；`parentOrgCode` 可指向任一正常组织，上级已停用 / 已撤销 / 层级到顶（编码将超 28 位，即超过 9 层）时拒绝 | `CREATE` | 无 |
-> | `/x/org/createDefaults` | 新建弹窗的默认值：`{parentOrgCode, parentOrgName, parentOrgFullName, nextOrgCode, nextSortNo}`。与 `create` 共用 `nextSeqOf`（上级状态 / 层级上限 / 序号用尽都在这里判），保证弹窗里看到的就是落库值；弹窗换上级时重取一次，并发下以 create 那次为准 | 无 | 无 |
-> | `/x/org/update` | **属性更新：只改 `org_type` / `sort_no` / 备注**（不动名称、不动上级，因此不影响子树全称）。只传要改的字段；一个字段都没变返回 400「提交值与当前一致，没有需要修改的内容」，不会产生空 `SET` 的 SQL，也不记批次；请求里只带 `orgName` 会被拒（提示走 `/x/org/rename`） | `UPDATE` | 无 |
-> | `/x/org/rename` | **更名（独立入口）**：只改 `org_name`（必填，且不能与原名相同；同级重名校验范围 `org_status <> 3`），并把整棵子树的 `org_full_name` 按库函数口径重算。前端入口 = 概要行「更名」按钮（只提交 `orgName` 一个字段）。属性变更走 `/x/org/update`，换上级走 `/x/org/move` —— 一个动作一个入口 | `RENAME` | 无 |
-> | `/x/org/move` | 调整上级（前端「移动」按钮）：编码不变，只改 `parent_org_code`（`sortNo` 不传则保持原值），重算子树全名并重建闭包。拒绝：目标是自己（「不能把组织挂到自己下面」）、目标是自己的下级（闭包表判环）、目标已撤销、**目标已停用**（与「停用后不接收新下级」同一口径）、目标下同名、上级没变又没给 `sortNo`（「上级没有变化」） | `MOVE` | 无 |
-> | `/x/org/merge` | 多个 source 并入 target：下级上挂、在任人员迁移、source 置撤销 | `MERGE` | source→target，`relation_type=1` |
-> | `/x/org/split` | 一个 source 拆成 ≥2 个平级新组织，人员按 `userIds` 分配 | `SPLIT` | source→各新组织，`relation_type=2` |
-> | `/x/org/revoke` | 撤销：`org_status=3`，不删数据 | `CANCEL` | 无 |
-> | `/x/org/disable` | 停用：`org_status=2`，不删数据、不动人员、不级联下级；停用后不能再在其下新建 | `UPDATE` | 无 |
-> | `/x/org/enable` | 启用：`org_status` 由 2 恢复为 1 | `UPDATE` | 无 |
-| `/x/org/sort` | 拖拽调序：只收「这一页的新顺序」（`parentOrgCode/pageNo/pageSize/orgCodes`），服务端按同一口径切出该页、插回全量序列后把同级 `sort_no` 重写成 `1..n`（只更变化的行）；提交的成员必须与本页完全一致 | `UPDATE` | 无 |
+> | 接口 | 语义 |
+> |------|------|
+> | `/x/org/create` | 新建；`org_code` 可不传（服务端按「上级编码 + 3 位序号」生成），传了也必须是同一形态且全表唯一（含已撤销的组织），序号 001~999；`sort_no` 缺省取编码里的序号，`org_full_name` 落库后按库函数 `org_full_name_from_company` 重算（公司节点 = 自己的名字，部门 = 公司/…/本部门）；`orgStatus` 接受 1 正常（默认）/ 2 停用 / 3 已撤销（终态，建好不在树中显示，用于补录历史组织）；`parentOrgCode` 可指向任一正常组织，上级已停用 / 已撤销 / 层级到顶（编码将超 28 位，即超过 9 层）时拒绝 |
+> | `/x/org/createDefaults` | 新建弹窗的默认值：`{parentOrgCode, parentOrgName, parentOrgFullName, nextOrgCode, nextSortNo}`。与 `create` 共用 `nextSeqOf`（上级状态 / 层级上限 / 序号用尽都在这里判），保证弹窗里看到的就是落库值；弹窗换上级时重取一次，并发下以 create 那次为准 |
+> | `/x/org/update` | **统一更新（唯一组织修改入口）**：`{orgCode, orgName?, parentOrgCode?, orgType?, orgStatus?, sortNo?, orgFullName?, remark?, changeRemark?}`。只传要改的字段，null = 不改；**任何真实改动都会插入一条 `t_org_version` 新版本（`version_no+1`）**，变更说明写入 `t_org_version.remark`（传 `changeRemark` 则用传入值，否则后端按实际改动自动生成，格式「修改内容：旧值 -> 新值」，如「组织名称：A -> B；调整顺序：1 -> 2」）。覆盖：更名、调整上级（防环/停用撤销校验）、停用/启用/撤销（置 3 校验无未撤销下级且子树无在任人员）、改排序、改全称（可手改）、改类型、改备注。名称/上级/类型变化且未传 `orgFullName` 时按规则自动重算全称；全称变化会调用 `org_sync_descendant_full_names` 级联重算后代全称（变化的后代各生成新版本）。全字段都无变化返回 400「提交值与当前一致」 |
+| `/x/org/sort` | 拖拽调序：只收「这一页的新顺序」（`parentOrgCode/pageNo/pageSize/orgCodes`），服务端按同一口径切出该页、插回全量序列后把同级 `sort_no` 重写成 `1..n`（只更变化的行）；提交的成员必须与本页完全一致 |
 >
-> 校验失败统一返回 `code=400` + 中文原因；异常冒泡即整体回滚（含已插入的批次与已创建的组织）。
+> 校验失败统一返回 `code=400` + 中文原因；异常冒泡即整体回滚（含已创建的组织）。
 >
-> 代码：`org/o/{TOrg,TUserOrg,TOrgChangeBatch,TOrgChangeRelation,OrgChangeType}` + `org/o/req/*` + `org/dao/OrgDao` + `xmlMapper/OrgDao.xml` + `org/service/{OrgService,OrgChangeService}`，入口 `logic/controller/CUserOrg`。
+> 代码：`org/o/{TOrg,TUserOrg}` + `org/o/req/*` + `org/dao/OrgDao` + `xmlMapper/OrgDao.xml` + `org/service/{OrgService,OrgChangeService}`，入口 `logic/controller/CUserOrg`。
 
 **前端页面（2026-11-28，仿 cghtz 目录布局）**
 
@@ -332,7 +374,7 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
   - 在「只看在任」下把某条设为离任后，列表会重拉一次让它消失，避免留在页面上误导。
 - 「任职列表」页签的提交口径：只提交**真改过**的那几条（基线按 `uoId` 存五项快照），置主职那条排最前（后端置主职先降旧的），「主职由开变关、别的没动」的行不提交（会被置主职那条顺手降级，单独提交只会撞 400）；中途失败即停，已成功的基线已回写，重试只发剩下的，并重拉任职（置主职可能已改了别人的行）。
 - 组织信息面板：`组织名称`(必填) / `组织编码`(只读) / `上级组织`(**只读**，调上级走概要行「移动」按钮，面板不提供入口) / `显示排序` / `组织类型`(radio 取自 `t_org.org_type` 1公司/2部门) / `备注` / `组织全称`(只读 textarea) / 状态与时间(只读)，按钮：保存修改、重置。
-- 保存时只提交**真正改过**的字段（后端 `update` 收到全 null 会报错），一个字段都没变直接提示「没有修改任何内容」，不产生空变更批次。
+- 保存时只提交**真正改过**的字段（后端 `update` 收到全 null 会报错），一个字段都没变直接提示「没有修改任何内容」，不做无意义的写。
 - 下级组织的顺序 = `sort_no`（同级越小越前）：整行可拖，**松手即保存**，只能在本页内调（跨页要翻页再拖）。前端只提交本页编码顺序，`sort_no` 由服务端按全量序列重排 —— 页面看不到别的页，用页内序号直接写回会跟其它页撞值。
 - 作用于「当前组织」的操作全部收在概要行右侧**唯一的一个「操作」下拉**里，头部不再平铺任何按钮 —— 组织名与状态才是这行的主角。菜单顺序：`新建组织` / `更名` / `移动` ｜ ——分隔线—— `停用|启用` ｜ ——分隔线—— `撤销`（危险色）；菜单在 body 上渲染，样式走 `popper-class="org-more-menu"`：
   - **前四项各是一条子路由**（`/home/create`、`/home/rename`、`/home/move`、`/home/user-add`，`meta.form=true`），跳转带 `?org=<code>`：表单页顶替页签区、页签条隐藏，布局层靠 `isFormRoute` 判断。做成路由而不是弹窗/抽屉的理由：刷新不丢、链接可转发、浏览器后退即「取消」、表单再长也有独立滚动区。表单页「返回 / 取消 / 提交成功」统一回 `OrgStore.state.lastTabPath`（布局层记的最后一个页签，默认 `/home/info`）。
@@ -356,21 +398,13 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 | 组织 | `GET /x/org/get` ✅ | 单个组织详情，见上 |
 | 组织 | `POST /x/org/create` ✅ | 新建，编码服务端生成，可传排序与初始状态，见上 |
 | 组织 | `GET /x/org/createDefaults` ✅ | 新建弹窗默认值（编码 / 排序 / 上级全称），见上 |
-| 组织 | `POST /x/org/update` ✅ | 只改 sort_no / org_type / 备注（不含名称、上级），见上 |
-| 组织 | `POST /x/org/rename` ✅ | 更名：改 org_name + 重算子树全名，RENAME 批次 |
-| 组织 | `POST /x/org/move` ✅ | 调整上级，防环 + 重算全名 + 重建闭包，见上 |
-| 组织 | `POST /x/org/merge` ✅ | 合并（含人员迁移），见上 |
-| 组织 | `POST /x/org/split` ✅ | 拆分（含人员分配），见上 |
-| 组织 | `POST /x/org/revoke` ✅ | 撤销，见上 |
-| 组织 | `POST /x/org/disable` ✅ | 停用（可逆，`org_status=2`），见上 |
-| 组织 | `POST /x/org/enable` ✅ | 启用（`2 → 1`），见上 |
+| 组织 | `POST /x/org/update` ✅ | **统一更新**：更名 / 移动 / 停用启用撤销 / 排序 / 全称 / 类型 / 备注，任何改动都生成新版本并记 `remark` 变更说明，见上 |
 | 组织 | `POST /x/org/sort` ✅ | 拖拽调序（按页切片后全量重排 `sort_no`），见上 |
 | 组织 | `POST /org/tree` | 全树（可按 `org_status`、`org_type`、关键字过滤），一次返回供前端建树 |
 | 组织 | `POST /org/page` | 平铺列表分页（管理页用） |
 | 组织 | `POST /org/disable` | 停用（`org_status=2`），与撤销区分 |
-| 组织 | `POST /org/relation/rebuild` | 手动重建闭包（运维口；接口内部已自动重建） |
 | 用户 | `GET /x/org/users` ✅ | 某组织人员（**已分页**，`{rows,total,pageNo,pageSize}`），`is_direct` / `is_need_history` / `kw` 可选，见上 |
-| 任职 | `POST /x/org/user/update` ✅ | 改一条任职的主职 / 类型 / 开始 / 结束时间（人员列表行内编辑）；`endTime=null` 改回在任；`isPrimary=true` 会把同人其它在任主职降为兼职，取消 / 结束 / 离任任职置主职均被拒；不记组织变更批次，见上 |
+| 任职 | `POST /x/org/user/update` ✅ | 改一条任职的主职 / 类型 / 开始 / 结束时间（人员列表行内编辑）；`endTime=null` 改回在任；`isPrimary=true` 会把同人其它在任主职降为兼职，取消 / 结束 / 离任任职置主职均被拒，见上 |
 | 任职 | `POST /x/org/user/create` ✅ | 新增人员（人员列表「+」→ 表单页）：工号不存在则建账号，已存在则沿用；`user_id + org_code` 已有任职（含历史）返回「用户已存在」；停用 / 撤销组织拒收，见上 |
 | 用户 | `POST /org/user/page` | 工号/姓名/状态/组织（含子部门）筛选，分页 |
 | 用户 | `POST /org/user/save` | 新增/编辑；`pwd` 走 BCrypt，禁止回传明文 |
@@ -382,9 +416,9 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 
 **查询口径约定**
 
-- "某组织的人" = 默认 `t_user_org.org_code = ?`，只含本组织；含下级由 `is_direct=false` 走 `t_org_relation` 展开（`distance >= 0`，自身也在内）。
+- "某组织的人" = 默认 `t_user_org.org_code = ?`，只含本组织；含下级由 `is_direct=false` 用递归 CTE 展开（含自身）。
 - ⚠️ `endTime` 为 null（在任）时，`NON_EMPTY` 会把这个字段整个吞掉，前端判在任用 `!row.endTime`。
-- "某组织及其所有下级的人" = `t_org_relation` 里 `ancestor_code = ?` 取 `descendant_code`，再关联 `t_user_org`，而不是应用层递归。
+- "某组织及其所有下级的人" = 以该组织为根按 `parent_org_code` 递归取全部后代编码，再关联 `t_user_org`。
 - "当前在任" = `t_user_org.end_time IS NULL`；查历史必须显式放开。
 - 组织树默认排除 `org_status <> 1`，除非管理页显式要求。
 - ⚠️ 空结果会被 Jackson 吞掉字段：全局 `default-property-inclusion: NON_EMPTY`，所以叶子组织查子级时响应里**没有 `data` 字段**（只有 `code/message`）。前端一律按 `res.data ?? []` 处理，别写 `res.data.length`。
@@ -412,7 +446,7 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 | `trg_touch_update_time`（每表一个） | `BEFORE UPDATE ... FOR EACH ROW` |
 | 覆盖范围 | 脚本遍历 `information_schema`，自动给 schema 内所有含 `update_time` 的表挂触发器；新表加列后重跑脚本即可 |
 
-org 库已挂：`public.t_org`、`public.t_user`（本库仅这两张表有该列）。验证结果：同一事务内更新两表，`update_time` 同步刷新为事务时间，回滚后数据原样复原。
+org 库现仅挂 `public.t_user`（`t_org` 的 `create_time / update_time` 已按脚本 29 删除，其上触发器一并摘除）。验证结果：同一事务内更新两表，`update_time` 同步刷新为事务时间，回滚后数据原样复原。
 
 **五个注意点**
 
@@ -489,35 +523,26 @@ ALTER TABLE public.t_user_org
 
 **事务怎么开**：`OrgChangeService` 类上 `@DS("org")`、方法上 `@Transactional`。顺序必须是「先切库、再开事务」——`@DS` 拦截器优先级高于事务拦截器，事务开启时路由数据源取到的就是 org 的连接。若只在 `OrgDao` 上留 `@DS`，事务会先在默认库 `main` 上取连接，后面切库不生效。所以 controller 上**不能**再加 `@Transactional`。
 
-**一次调用 = 一个事务 = 一个变更批次**：`t_org_change_batch` 落 `EXECUTED`（本模块都是即时执行，不走 DRAFT/APPROVED 流程），`execute_time` 与 `effective_time` 默认取当前时间，可用 `effectiveTime` 覆盖。
+**一次调用 = 一个事务**：12-17 起不再写组织变更台账（`t_org_change_batch` / `t_org_change_relation` 已删），变更历史由 `t_org_version` 版本表承担。
 
 **各操作改了什么**
 
-| 操作 | `t_org` | `t_user_org` | 闭包 |
-|------|---------|--------------|------|
-| 新建 | 插入一行；`org_code = 上级编码 + 3 位序号`（上限 28 位 / 9 层，与后端 MAX_CODE_LEN、前端 OrgStore.CODE_MAX_LEN 同值） | — | 重建 |
-| 更名 | 改 `org_name`，并重算整棵子树 `org_full_name` | — | 不动 |
-| 属性变更 | 改 `sort_no` / `org_type` / `remark` | — | 不动 |
-| 调整上级 | 改 `parent_org_code`（+ `sort_no`），重算子树全名 | — | 重建 |
-| 合并 | source 的下级上挂 target；source 置 `org_status=3` | 在任任职迁到 target；目标已有在任任职的结束源任职 | 重建 |
-| 拆分 | source 的上级下新建 N 个组织；source 置 `org_status=3` | 按 `userIds` 迁到各新组织 | 重建 |
-| 撤销 | `org_status=3` | — | 不动（树形未变） |
+| 操作 | `t_org` / `t_org_version` | `t_user_org` |
+|------|---------|--------------|
+| 新建 | 插入一行；`org_code = 上级编码 + 3 位序号`（上限 28 位 / 9 层，与后端 MAX_CODE_LEN、前端 OrgStore.CODE_MAX_LEN 同值） | — |
+| 更名/移动/状态/排序/全称/类型/备注 | 统一更新 `insertOrgVersionPatch` 生成新版本（version_no+1）；全称变化级联重算后代全称 | — |
+| 属性变更 | 改 `sort_no` / `org_type` / `remark` | — |
+| 调整上级 | 改 `parent_org_code`（+ `sort_no`），重算子树全名 | — |
+| 撤销 | `org_status=3` | — |
 
-**合并里两条容易踩的分支**
-
-1. **某人在目标组织已有在任任职**：不迁移（否则同一人同一组织两条在任），改为把源任职 `end_time` 置为本次执行时间，保留历史轨迹。若被结束的是主职，再把目标那条提为主职，避免"有任职却无主职"。
-2. **某人在目标组织只有历史任职**（`end_time` 非空）：迁移需要把 `id` 改成 `user|target`，会和历史行撞车。这种人不静默处理，**整批拒绝**并返回工号清单，由人工先清理。
-
-**拆分为什么要求"人必须分完"**：拆分的语义是原组织消失。若拆分后原组织还有在任人员，这些人的归属就是模糊的，所以只要 `countActiveUsersInOrg(source) > 0` 就整体回滚报错（返回剩余人数），强制前端把人分完。
-
-**`rebuild_org_relation()` 的锁影响（重要）**：该函数内部 `TRUNCATE t_org_relation`，需要 `ACCESS EXCLUSIVE` 锁。任何一个长事务/未提交的读事务持有 `t_org_relation` 的共享锁，都会把组织变更接口卡住（实测就是被一个未提交的 SELECT 卡了 30 秒）。运维侧注意：别在长事务里读闭包表；连接池里也别留 `autocommit=false` 的空转连接。
+**合并 / 拆分已移除**（12-17）：`/x/org/merge`、`/x/org/split` 接口及人员迁移相关 DAO/SQL 已全部删除；组织调整统一走 `/x/org/update`。
 
 **已知未覆盖**：`/org/disable`（停用，`org_status=2`）尚未实现——撤销与停用的语义差别（停用是否允许保留在任人员、是否计入组织树）需要先定。
 
 ## 十、待你确认的问题
 
-1. 四张未建表（负责人 / 版本 / 变更日志）**这次要不要一起建**？还是先把 `t_org + t_user + t_user_org` 三张做透？
-2. 闭包表维护走 **"改完就调 `rebuild_org_relation()` 全量重建"**（简单、122 节点毫秒级），还是写增量维护？前者够用，建议先这样。
+1. `t_org_leader`（负责人）/ `t_org_change_log`（变更日志）仍未建，**要不要一起建**？（版本表已于 2026-12-17 按 3.8 落地）
+2. ~~闭包表维护~~：闭包表已移除，无需再定。
 3. `matrix` 表留还是删？
 4. `t_user.mobile` 现在是生日占位——**真实手机号有没有来源**？这直接影响后面短信/提醒类功能。
 5. `org` 库的账号和现有 `cght.t_user`（合同台账）、`cbs` 账号域是什么关系：**统一登录**还是各自独立？org 是否只做人员主数据、权限仍留在业务库？

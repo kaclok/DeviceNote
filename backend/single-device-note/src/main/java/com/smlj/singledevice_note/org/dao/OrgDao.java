@@ -2,8 +2,6 @@ package com.smlj.singledevice_note.org.dao;
 
 import com.baomidou.dynamic.datasource.annotation.DS;
 import com.smlj.singledevice_note.org.o.TOrg;
-import com.smlj.singledevice_note.org.o.TOrgChangeBatch;
-import com.smlj.singledevice_note.org.o.TOrgChangeRelation;
 import com.smlj.singledevice_note.org.o.TUser;
 import com.smlj.singledevice_note.org.o.TUserOrg;
 import org.apache.ibatis.annotations.Mapper;
@@ -85,46 +83,60 @@ public interface OrgDao {
     /** 某上级下已有的最大 3 位子序号，无下级返回 0 */
     int nextChildSeq(@Param("parent_org_code") String parentOrgCode);
 
-    /** 某组织的全部直接下级编码（含已撤销，保证合并后树不脱节） */
-    List<String> queryChildCodes(@Param("parent_org_code") String parentOrgCode);
-
     /** 未撤销的直接下级数（撤销前置校验） */
     int countChildren(@Param("org_code") String orgCode);
 
-    /** 闭包表命中数：descendant 是 ancestor 的后代或自身时 >= 1（移动防环用） */
+    /** 子树命中数：descendant 是 ancestor 的后代或自身时 >= 1（移动防环用，递归查当前版本） */
     int countSubtreeHits(@Param("ancestor_code") String ancestorCode,
                          @Param("descendant_code") String descendantCode);
-
-    /** 本组织在任人数（不含下级） */
-    int countActiveUsersInOrg(@Param("org_code") String orgCode);
 
     /** 本组织及全部下级在任人数 */
     int countActiveUsersInTree(@Param("org_code") String orgCode);
 
-    /* ================= 组织写入 ================= */
+    /* ================= 组织写入 =================
+     * B 方案：t_org 只存身份（org_code）+ 当前版本号（version_no）+ 当前态备注（remark）。
+     * org_name / parent_org_code / org_type / org_status / sort_no 都是「版本属性」：
+     * 往 t_org_version 插一行 = 成为新当前版本（触发器收口旧版、算版本号/时间、回写 version_no）。
+     * org_full_name 与 remark（变更说明）按版本存在 t_org_version，v_org_current 直接取当前版本。
+     * 指针用 version_no（同组织内 1,2,3）而不是自增 ver_id：主键重排/迁移不影响指向。
+     */
 
+    /** 身份表一行：仅 org_code；version_no 由版本触发器回写 */
     int insertOrg(TOrg org);
 
-    /** 只更新非 null 字段：org_name / org_type / sort_no / remark */
-    int updateOrg(TOrg org);
-
-    int updateParent(@Param("org_code") String orgCode,
-                     @Param("parent_org_code") String parentOrgCode,
-                     @Param("sort_no") Integer sortNo);
+    /** 新组织首版（触发器按规则补全称；changeRemark 落版本说明） */
+    int insertOrgVersion(TOrg org);
 
     /**
-     * 以 orgCode 为根重算整棵子树的 org_full_name。
-     * 口径只有一份：库函数 public.org_full_name_from_company —— 「从所属公司（org_type=1）起用 / 拼到当前组织」，
-     * 公司节点就是它自己的名字。Java 侧不再拼字符串，避免两处规则各写一套后分叉。
-     * ⚠️ 依赖库函数（见 backend/db/org/查询/15 组织全称函数（从所属公司起）.sql），换库要先执行该脚本。
+     * 统一更新生成新版本：当前版本逐个字段替换（null 保留原值），remark 为变更说明。
+     * 新版本由触发器收口旧版、version_no + 1，并把 t_org.version_no 指向新版。
      */
-    int refreshFullNameTree(@Param("org_code") String orgCode);
+    int insertOrgVersionPatch(@Param("org_code") String orgCode,
+                              @Param("org_name") String orgName,
+                              @Param("parent_org_code") String parentOrgCode,
+                              @Param("org_type") Integer orgType,
+                              @Param("org_status") Integer orgStatus,
+                              @Param("sort_no") Integer sortNo,
+                              @Param("org_full_name") String orgFullName,
+                              @Param("remark") String remark);
 
-    int updateStatus(@Param("org_code") String orgCode,
-                     @Param("org_status") Integer orgStatus);
+    /** 改类型 / 改排序（拖拽批量调序用）：新版本 = 当前版本替换字段，全称保持原值 */
+    int insertOrgVersionAttr(@Param("org_code") String orgCode,
+                             @Param("org_type") Integer orgType,
+                             @Param("sort_no") Integer sortNo,
+                             @Param("remark") String remark);
 
-    /** 全量重建闭包表：调库里的 rebuild_org_relation()，不在 Java 侧复制一份递归逻辑 */
-    int rebuildRelation();
+    /** 只改备注：更新当前版本（valid_to='infinity'）的 remark，不新增版本 */
+    int updateOrgVersionRemark(@Param("org_code") String orgCode,
+                               @Param("remark") String remark);
+
+    /** 按「名称/上级/类型」预览组织全称（与库函数 org_full_name_preview 同口径） */
+    String previewFullName(@Param("org_name") String orgName,
+                           @Param("parent_org_code") String parentOrgCode,
+                           @Param("org_type") Integer orgType);
+
+    /** 上级/名称/全称变更后，按层序级联同步后代全称（变化的各产一个新版本，备注由库函数生成），返回新增版本数 */
+    int syncDescendantFullNames(@Param("org_code") String orgCode);
 
     /* ================= 任职写入 ================= */
 
@@ -170,42 +182,4 @@ public interface OrgDao {
     int updateUser(TUser user);
 
     int insertUserOrg(TUserOrg post);
-
-    /* ================= 合并 / 拆分的人员迁移 ================= */
-
-    /**
-     * 合并冲突预检：在 source 有在任任职、在 target 只有历史任职（无一在任）的人。
-     * 这批人若把 id 改成 user|target 会和历史行撞车，必须先人工处理。
-     */
-    List<String> queryMergeIdCollisions(@Param("source_org_code") String sourceOrgCode,
-                                        @Param("target_org_code") String targetOrgCode);
-
-    /** 合并：结束「该人在 target 已有在任任职」的 source 在任任职（保留历史轨迹） */
-    int endConflictPosts(@Param("source_org_code") String sourceOrgCode,
-                         @Param("target_org_code") String targetOrgCode,
-                         @Param("execute_time") LocalDateTime executeTime);
-
-    /** 合并：上一步结束的若是主职，把该人在 target 的在任任职提为主职，避免出现「有任职却无主职」 */
-    int promoteTargetPrimary(@Param("source_org_code") String sourceOrgCode,
-                             @Param("target_org_code") String targetOrgCode,
-                             @Param("execute_time") LocalDateTime executeTime);
-
-    /** 合并：source 剩余在任任职整条迁到 target（org_code 与 id 一起改） */
-    int movePosts(@Param("source_org_code") String sourceOrgCode,
-                  @Param("target_org_code") String targetOrgCode);
-
-    /** 拆分：把指定人员的在任任职从 source 迁到 target */
-    int moveUserPosts(@Param("source_org_code") String sourceOrgCode,
-                      @Param("target_org_code") String targetOrgCode,
-                      @Param("user_ids") List<String> userIds);
-
-    /** 拆分校验：这批人里在 source 有在任任职的人数（应等于去重后的人数） */
-    int countActivePostsOfUsers(@Param("org_code") String orgCode,
-                                @Param("user_ids") List<String> userIds);
-
-    /* ================= 变更单 ================= */
-
-    int insertChangeBatch(TOrgChangeBatch batch);
-
-    int insertChangeRelations(@Param("list") List<TOrgChangeRelation> list);
 }

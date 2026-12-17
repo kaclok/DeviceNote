@@ -8,13 +8,12 @@ import java.time.LocalDateTime;
  * 人员任职调整（人员列表行内编辑 / 人员资料的「账号信息」页签）：任职类型 / 开始时间 / 结束时间 / 主职 / 备注。
  * <p>
  * 定位到一条 t_user_org 靠 uoId（即该行 id，形如 userId|orgCode）。
- * org_code 不在这里动（调组织走组织移动），也不写 t_org_change_batch
- * —— 人员任职变动不是组织结构变更，混进组织台账会让批次查不清。
+ * org_code 不在这里动（调组织走组织移动）。
  * <p>
  * 主职是「一人一主职」的唯一写入口：把某条设为 true 时，服务层会把他其它在任主职降为兼职；
  * 传 null 表示这一项不动（老前端只提交三项时行为不变）。
  * <p>
- * 不继承 OrgOpReq：那套是组织变更单的公共上下文（changeTitle / effectiveTime），这里没有批次。
+ * 人员任职变动只留日志，不记组织台账。
  */
 @Data
 public class OrgUserUpdateReq {

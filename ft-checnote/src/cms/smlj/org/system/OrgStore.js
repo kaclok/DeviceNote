@@ -95,6 +95,18 @@ function selectOrg(code) {
 const CODE_MAX_LEN = gd.limits.codeMaxLen
 
 /**
+ * 组织全称预览（与后端 org_full_name_preview 同口径）：
+ * 公司（org_type=1）只有自己的名字；其余 = 上级全称 + '/' + 名称；没有上级全称时退回自身名称。
+ */
+function previewFullName(name, parentOrgCode, orgType) {
+    const n = String(name || '').trim()
+    if (Number(orgType) === 1) return n
+    const p = state.rows.find(o => o.orgCode === parentOrgCode)?.orgFullName || ''
+    if (!p) return n
+    return n ? `${p}/${n}` : `${p}/`
+}
+
+/**
  * 构造「可选上级」树（新建 / 移动共用一份，字段口径不散）。
  * @param excludeCode 连同整棵子树一起剔除：移动时要排除自己，否则会成环
  * @param checkDepth  是否按「编码会多 3 位」卡层级上限：只有新建才需要
@@ -144,6 +156,7 @@ export const OrgStore = {
     loadOrgs,
     selectOrg,
     parentOptions,
+    previewFullName,
     bindTree,
     backPath,
     orgForForm,

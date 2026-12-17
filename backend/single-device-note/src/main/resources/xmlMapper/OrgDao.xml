@@ -10,10 +10,8 @@
         <result column="org_type" property="orgType"/>
         <result column="org_status" property="orgStatus"/>
         <result column="sort_no" property="sortNo"/>
+        <result column="version_no" property="versionNo"/>
         <result column="remark" property="remark"/>
-        <result column="create_time" property="createTime"/>
-        <result column="update_time" property="updateTime"/>
-        <result column="distance" property="distance"/>
         <result column="user_count" property="userCount"/>
     </resultMap>
 
@@ -51,7 +49,6 @@
 
     <!-- ================= 查询 ================= -->
 
-
     <!--
         直系子组织分页（管理列表用）：只取 parent_org_code = 该组织，排除已撤销。
         任职人数口径 = 该组织**及其全部下级**的在任人数（end_time is null，按 user_id 去重），
@@ -60,7 +57,7 @@
         下面 <sql id="childOrgWhere"> 是计数与分页共用的唯一条件，改条件只改这一处。
     -->
     <sql id="childOrgWhere">
-        from public.t_org o
+        from public.v_org_current o
         where o.parent_org_code = #{org_code}
           and o.org_status &lt;&gt; 3
     </sql>
@@ -74,13 +71,21 @@
                o.org_status,
                o.sort_no,
                o.remark,
-               o.create_time,
-               o.update_time,
                (select count(distinct uo.user_id)
                 from public.t_user_org uo
-                         join public.t_org_relation r on r.descendant_code = uo.org_code
-                where r.ancestor_code = o.org_code
-                  and uo.end_time is null) as user_count
+                where uo.end_time is null
+                  and uo.org_code in (
+                      with recursive sub as (
+                          select c0.org_code
+                          from public.v_org_current c0
+                          where c0.org_code = o.org_code
+                          union all
+                          select c.org_code
+                          from public.v_org_current c
+                                   join sub p on c.parent_org_code = p.org_code
+                      )
+                      select org_code from sub
+                  )) as user_count
         <include refid="childOrgWhere"/>
         order by o.sort_no, o.org_code
         limit #{page_size} offset #{offset}
@@ -105,7 +110,7 @@
     <!--
         组织人员：t_user_org 为驱动表，join t_user / t_org。
         is_direct = true  → 只取 uo.org_code = 该组织（本部门成员，不含子部门 / 孙部门）；
-        is_direct = false → join 闭包表取该组织及其全部后代（distance = 0 落在自身）。
+        is_direct = false → 递归 CTE 取该组织及其全部后代（含自身）。
         is_need_history = true（默认）→ 不滤 end_time，历史任职一起返回；
                           false → 只取在任（end_time is null）。
         kw → 姓名 / 工号模糊匹配。
@@ -132,20 +137,28 @@
     <sql id="userOrgFrom">
         from public.t_user_org uo
                  join public.t_user u on u.user_id = uo.user_id
-                 join public.t_org o on o.org_code = uo.org_code
+                 join public.v_org_current o on o.org_code = uo.org_code
         <if test="is_direct == false">
-                 join public.t_org_relation r
-                    on r.descendant_code = uo.org_code
-                   and r.ancestor_code = #{org_code}
+                 join (
+                     with recursive sub as (
+                         select c0.org_code, 0 as distance
+                         from public.v_org_current c0
+                         where c0.org_code = #{org_code}
+                         union all
+                         select c.org_code, p.distance + 1
+                         from public.v_org_current c
+                                  join sub p on c.parent_org_code = p.org_code
+                     )
+                     select org_code, distance from sub
+                 ) r on r.org_code = uo.org_code
         </if>
     </sql>
 
     <sql id="userOrgWhere">
         <where>
-            <choose>
-                <when test="is_direct">uo.org_code = #{org_code}</when>
-                <otherwise>r.ancestor_code = #{org_code}</otherwise>
-            </choose>
+            <if test="is_direct">
+                uo.org_code = #{org_code}
+            </if>
             <if test="is_need_history == false">
                 and uo.end_time is null
             </if>
@@ -201,7 +214,7 @@
         <include refid="userOrgSelect"/>
         from public.t_user_org uo
                  join public.t_user u on u.user_id = uo.user_id
-                 join public.t_org o on o.org_code = uo.org_code
+                 join public.v_org_current o on o.org_code = uo.org_code
         where uo.id = #{uo_id}
     </select>
 
@@ -215,7 +228,7 @@
         <include refid="userOrgSelect"/>
         from public.t_user_org uo
                  join public.t_user u on u.user_id = uo.user_id
-                 join public.t_org o on o.org_code = uo.org_code
+                 join public.v_org_current o on o.org_code = uo.org_code
         where uo.user_id = #{user_id}
         order by (uo.end_time is null) desc,
                  uo.is_primary desc,
@@ -253,8 +266,8 @@
 
     <select id="queryOrg" resultMap="orgMap">
         select org_code, org_name, org_full_name, parent_org_code, org_type, org_status,
-               sort_no, remark, create_time, update_time
-        from public.t_org
+               sort_no, version_no, remark
+        from public.v_org_current
         where org_code = #{org_code}
     </select>
 
@@ -265,8 +278,8 @@
     -->
     <select id="queryAll" resultMap="orgMap">
         select org_code, org_name, org_full_name, parent_org_code, org_type, org_status,
-               sort_no, remark, create_time, update_time
-        from public.t_org
+               sort_no, version_no, remark
+        from public.v_org_current
         <where>
             <if test="is_need_revoked == false">
                 org_status &lt;&gt; 3
@@ -278,7 +291,7 @@
     <!-- 同一上级下重名检查：已撤销的不算占用（撤销后名称允许复用） -->
     <select id="countSiblingName" resultType="int">
         select count(*)
-        from public.t_org
+        from public.v_org_current
         where parent_org_code = #{parent_org_code}
           and org_name = #{org_name}
           and org_status &lt;&gt; 3
@@ -290,103 +303,104 @@
     <!-- 子编码 = 上级编码 + 3 位序号，取当前最大序号 -->
     <select id="nextChildSeq" resultType="int">
         select coalesce(max(cast(right(org_code, 3) as integer)), 0)
-        from public.t_org
+        from public.v_org_current
         where parent_org_code = #{parent_org_code}
           and char_length(org_code) = char_length(#{parent_org_code}) + 3
     </select>
 
-    <select id="queryChildCodes" resultType="string">
-        select org_code
-        from public.t_org
-        where parent_org_code = #{parent_org_code}
-        order by sort_no, org_code
-    </select>
-
     <select id="countChildren" resultType="int">
         select count(*)
-        from public.t_org
+        from public.v_org_current
         where parent_org_code = #{org_code}
           and org_status &lt;&gt; 3
     </select>
 
+    <!-- 防环：descendant 是 ancestor 的后代或自身时 >= 1（递归走当前版本 parent 链） -->
     <select id="countSubtreeHits" resultType="int">
+        with recursive sub as (
+            select org_code from public.v_org_current where org_code = #{ancestor_code}
+            union all
+            select c.org_code
+            from public.v_org_current c
+                     join sub p on c.parent_org_code = p.org_code
+        )
         select count(*)
-        from public.t_org_relation
-        where ancestor_code = #{ancestor_code}
-          and descendant_code = #{descendant_code}
-    </select>
-
-    <select id="countActiveUsersInOrg" resultType="int">
-        select count(*)
-        from public.t_user_org
-        where org_code = #{org_code}
-          and end_time is null
+        from sub
+        where org_code = #{descendant_code}
     </select>
 
     <select id="countActiveUsersInTree" resultType="int">
+        with recursive sub as (
+            select org_code from public.v_org_current where org_code = #{org_code}
+            union all
+            select c.org_code
+            from public.v_org_current c
+                     join sub p on c.parent_org_code = p.org_code
+        )
         select count(*)
         from public.t_user_org uo
         where uo.end_time is null
-          and uo.org_code in (select r.descendant_code
-                              from public.t_org_relation r
-                              where r.ancestor_code = #{org_code})
+          and uo.org_code in (select org_code from sub)
     </select>
 
     <!-- ================= 组织写入 ================= -->
 
     <insert id="insertOrg">
-        insert into public.t_org(org_code, org_name, org_full_name, parent_org_code,
-                                 org_type, org_status, sort_no, remark)
-        values (#{orgCode}, #{orgName}, #{orgFullName}, #{parentOrgCode},
-                #{orgType}, #{orgStatus}, #{sortNo}, #{remark})
+        insert into public.t_org(org_code)
+        values (#{orgCode})
     </insert>
 
-    <!-- 只改传入的字段；update_time 由库触发器 trg_auto_refresh_time 自动刷新，这里不写 -->
-    <update id="updateOrg">
-        update public.t_org
-        <set>
-            <if test="orgName != null">org_name = #{orgName},</if>
-            <if test="orgType != null">org_type = #{orgType},</if>
-            <if test="sortNo != null">sort_no = #{sortNo},</if>
-            <if test="remark != null">remark = #{remark},</if>
-        </set>
-        where org_code = #{orgCode}
-    </update>
+    <!-- 首版：新建组织时插一条版本（触发器负责收口旧版、算版本号、回写 t_org.version_no；org_full_name 缺省由触发器按规则推导） -->
+    <insert id="insertOrgVersion">
+        insert into public.t_org_version(org_code, org_name, parent_org_code, org_type, org_status, sort_no, remark)
+        values (#{orgCode}, #{orgName}, #{parentOrgCode,jdbcType=VARCHAR}, #{orgType}, #{orgStatus}, #{sortNo},
+                coalesce(nullif(#{remark,jdbcType=VARCHAR}, ''), #{changeRemark,jdbcType=VARCHAR}, '新建组织'))
+    </insert>
 
-    <update id="updateParent">
-        update public.t_org
-        <set>
-            parent_org_code = #{parent_org_code},
-            <if test="sort_no != null">sort_no = #{sort_no},</if>
-        </set>
+    <!-- 统一更新：新版本 = 当前版本替换传入字段（null 保留原值）；全称由服务层算好传入 -->
+    <insert id="insertOrgVersionPatch">
+        insert into public.t_org_version
+            (org_code, org_name, parent_org_code, org_type, org_status, sort_no, org_full_name, remark)
+        select v.org_code,
+               coalesce(#{org_name,jdbcType=VARCHAR}, v.org_name),
+               coalesce(#{parent_org_code,jdbcType=VARCHAR}, v.parent_org_code),
+               coalesce(#{org_type,jdbcType=SMALLINT}, v.org_type),
+               coalesce(#{org_status,jdbcType=SMALLINT}, v.org_status),
+               coalesce(#{sort_no,jdbcType=INTEGER}, v.sort_no),
+               coalesce(#{org_full_name,jdbcType=VARCHAR}, v.org_full_name),
+               coalesce(#{remark,jdbcType=VARCHAR}, '组织变更')
+        from public.t_org_version v
+        where v.org_code = #{org_code} and v.valid_to = 'infinity'
+    </insert>
+
+    <!-- 改类型 / 改排序（拖拽批量调序用）：新版本 = 当前版本替换传入的字段，全称保持当前版本 -->
+    <insert id="insertOrgVersionAttr">
+        insert into public.t_org_version(org_code, org_name, parent_org_code, org_type, org_status, sort_no, org_full_name, remark)
+        select v.org_code, v.org_name, v.parent_org_code,
+               coalesce(#{org_type,jdbcType=SMALLINT}, v.org_type), v.org_status,
+               coalesce(#{sort_no,jdbcType=INTEGER}, v.sort_no), v.org_full_name,
+               coalesce(#{remark,jdbcType=VARCHAR}, '调整顺序')
+        from public.t_org_version v
+        where v.org_code = #{org_code} and v.valid_to = 'infinity'
+    </insert>
+
+    <!-- 统一更新：全称预览（公司/根=自己名字；部门=上级全称/名称） -->
+    <select id="previewFullName" resultType="string">
+        select public.org_full_name_preview(#{org_name,jdbcType=VARCHAR}, #{parent_org_code,jdbcType=VARCHAR},
+                                            cast(#{org_type,jdbcType=SMALLINT} as smallint))
+    </select>
+
+    <!-- 上级/名称/全称变更后，按层序级联重算后代全称（全称变化的各插一条新版本，remark 由库函数生成「组织全称：old -> new」） -->
+    <select id="syncDescendantFullNames" resultType="int">
+        select public.org_sync_descendant_full_names(#{org_code})
+    </select>
+
+    <!-- 只改备注：原地更新当前版本的 t_org_version.remark，不新增版本号 -->
+    <update id="updateOrgVersionRemark">
+        update public.t_org_version
+        set remark = #{remark,jdbcType=VARCHAR}
         where org_code = #{org_code}
-    </update>
-
-    <!--
-        重算子树 org_full_name：递归走 parent_org_code（不依赖闭包表，避免改完上级但还没重建时算错）。
-        根节点 = prefix + '/' + org_name；prefix 传空串表示没有上级（如集团根）。
-        只更新真正变化的行，减少触发器与 WAL 开销。
-    -->
-    <update id="refreshFullNameTree">
-        with recursive sub as (
-            select o.org_code
-            from public.t_org o
-            where o.org_code = #{org_code}
-            union all
-            select o.org_code
-            from public.t_org o
-                     join sub s on o.parent_org_code = s.org_code
-        )
-        update public.t_org t
-        set org_full_name = public.org_full_name_from_company(t.org_code)
-        where t.org_code in (select org_code from sub)
-          and t.org_full_name is distinct from public.org_full_name_from_company(t.org_code)
-    </update>
-
-    <update id="updateStatus">
-        update public.t_org
-        set org_status = #{org_status}
-        where org_code = #{org_code}
+          and valid_to = 'infinity'
     </update>
 
     <!--
@@ -457,114 +471,6 @@
         insert into public.t_user_org(id, user_id, org_code, is_primary, employment_type, start_time, remark)
         values (#{uoId}, #{userId}, #{orgCode}, #{isPrimary,jdbcType=BOOLEAN},
                 #{employmentType,jdbcType=SMALLINT}, #{startTime,jdbcType=TIMESTAMP}, #{remark})
-    </insert>
-
-    <!-- 调库里的重建函数（TRUNCATE + 递归重插），Java 侧不复制这份递归逻辑 -->
-    <select id="rebuildRelation" resultType="int">
-        select count(*)
-        from (select public.rebuild_org_relation()) x
-    </select>
-
-    <!-- ================= 合并 / 拆分的人员迁移 ================= -->
-
-    <select id="queryMergeIdCollisions" resultType="string">
-        select uo.user_id
-        from public.t_user_org uo
-        where uo.org_code = #{source_org_code}
-          and uo.end_time is null
-          and exists (select 1
-                      from public.t_user_org x
-                      where x.user_id = uo.user_id
-                        and x.org_code = #{target_org_code})
-          and not exists (select 1
-                          from public.t_user_org x
-                          where x.user_id = uo.user_id
-                            and x.org_code = #{target_org_code}
-                            and x.end_time is null)
-        order by uo.user_id
-    </select>
-
-    <!-- 该人在 target 已有在任任职 → 结束 source 这条，保留历史轨迹，避免同人同组织两条在任 -->
-    <update id="endConflictPosts">
-        update public.t_user_org uo
-        set end_time = #{execute_time}
-        where uo.org_code = #{source_org_code}
-          and uo.end_time is null
-          and exists (select 1
-                      from public.t_user_org x
-                      where x.user_id = uo.user_id
-                        and x.org_code = #{target_org_code}
-                        and x.end_time is null
-                        and x.id &lt;&gt; uo.id)
-    </update>
-
-    <!-- 上一步结束的若是主职，把 target 的那条提为主职（每人只提一条，避免多条主职） -->
-    <update id="promoteTargetPrimary">
-        update public.t_user_org t
-        set is_primary = true
-        where t.end_time is null
-          and t.org_code = #{target_org_code}
-          and t.is_primary = false
-          and t.id = (select min(x.id)
-                      from public.t_user_org x
-                      where x.user_id = t.user_id
-                        and x.org_code = #{target_org_code}
-                        and x.end_time is null)
-          and exists (select 1
-                      from public.t_user_org s
-                      where s.user_id = t.user_id
-                        and s.org_code = #{source_org_code}
-                        and s.is_primary
-                        and s.end_time = #{execute_time})
-    </update>
-
-    <update id="movePosts">
-        update public.t_user_org uo
-        set org_code = #{target_org_code},
-            id       = uo.user_id || '|' || #{target_org_code}
-        where uo.org_code = #{source_org_code}
-          and uo.end_time is null
-    </update>
-
-    <update id="moveUserPosts">
-        update public.t_user_org uo
-        set org_code = #{target_org_code},
-            id       = uo.user_id || '|' || #{target_org_code}
-        where uo.org_code = #{source_org_code}
-          and uo.end_time is null
-          and uo.user_id in
-        <foreach collection="user_ids" item="uid" open="(" separator="," close=")">
-            #{uid}
-        </foreach>
-    </update>
-
-    <select id="countActivePostsOfUsers" resultType="int">
-        select count(distinct uo.user_id)
-        from public.t_user_org uo
-        where uo.org_code = #{org_code}
-          and uo.end_time is null
-          and uo.user_id in
-        <foreach collection="user_ids" item="uid" open="(" separator="," close=")">
-            #{uid}
-        </foreach>
-    </select>
-
-    <!-- ================= 变更单 ================= -->
-
-    <insert id="insertChangeBatch">
-        insert into public.t_org_change_batch(batch_no, change_type, change_title, batch_status,
-                                              execute_user_id, effective_time, execute_time, remark)
-        values (#{batchNo}, #{changeType}, #{changeTitle}, #{batchStatus},
-                #{executeUserId}, #{effectiveTime}, #{executeTime}, #{remark})
-    </insert>
-
-    <insert id="insertChangeRelations">
-        insert into public.t_org_change_relation(batch_no, source_org_code, target_org_code,
-                                                 relation_type, remark)
-        values
-        <foreach collection="list" item="it" separator=",">
-            (#{it.batchNo}, #{it.sourceOrgCode}, #{it.targetOrgCode}, #{it.relationType}, #{it.remark})
-        </foreach>
     </insert>
 
 </mapper>

@@ -8,7 +8,7 @@ import lombok.Data;
  * 与 {@link OrgUserUpdateReq}（任职调整）是两件事：
  * 那条改「在哪个组织、什么任职类型、什么时候开始结束」，这条改「这个人是谁」。
  * 工号是主键，不在这里改；口令有独立的重置流程，也不在这里改。
- * 两者都不写 t_org_change_batch —— 人员变动不是组织结构变更。
+ * 两者都只留日志，不记组织台账。
  */
 @Data
 public class OrgUserProfileReq {

@@ -62,26 +62,18 @@ export class ApiX {
         return axiosR.get("x/org/createDefaults", {params: paras, signal})
     }
 
-    /* ---------------- 变更（一次调用 = 一个事务 = 一个变更批次） ---------------- */
+    /* ---------------- 变更（一次调用 = 一个事务） ---------------- */
     static createOrg(paras, signal) {
         return axiosR.post("x/org/create", paras, {signal})
     }
 
-    // 属性更新：只改 orgType / sortNo / remark（不动名称、不动上级）
+    // 组织统一更新：更名 / 调整上级 / 状态（正常/停用/撤销）/ 排序 / 全称 / 类型 / 备注 全走这一个接口
+    // {orgCode, orgName?, parentOrgCode?, orgType?, orgStatus?, sortNo?, orgFullName?, remark?, changeRemark?}
     static updateOrg(paras, signal) {
         return axiosR.post("x/org/update", paras, {signal})
     }
 
-    // 更名：{orgCode, orgName} —— 只改名称并重算整棵子树全称；属性走 updateOrg，换上级走 moveOrg
-    static renameOrg(paras, signal) {
-        return axiosR.post("x/org/rename", paras, {signal})
-    }
-
-    static moveOrg(paras, signal) {
-        return axiosR.post("x/org/move", paras, {signal})
-    }
-
-    // 拖拽调序：只提交本页新顺序 {parentOrgCode, pageNo, pageSize, orgCodes}，sort_no 由后端全量重排
+    // 拖拽批量调序：只提交本页新顺序 {parentOrgCode, pageNo, pageSize, orgCodes}，sort_no 由后端全量重排
     static sortOrgs(paras, signal) {
         return axiosR.post("x/org/sort", paras, {signal})
     }
@@ -104,16 +96,4 @@ export class ApiX {
         return axiosR.post("x/user/update", paras, {signal})
     }
 
-    // 停用 / 启用：只切 org_status（2 ↔ 1），不动人员、不级联下级
-    static enableOrg(paras, signal) {
-        return axiosR.post("x/org/enable", paras, {signal})
-    }
-
-    static disableOrg(paras, signal) {
-        return axiosR.post("x/org/disable", paras, {signal})
-    }
-
-    static revokeOrg(paras, signal) {
-        return axiosR.post("x/org/revoke", paras, {signal})
-    }
 }

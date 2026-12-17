@@ -14,9 +14,6 @@ function orgStatusMeta(s) {
     return gd.orgStatus.find(x => x.id === s) || {}
 }
 
-function typeLabel(t) {
-    return (gd.employmentTypes.find(x => x.id === t) || {}).desc || gd.text.empty
-}
 
 // 后端给的是 ISO 时间（2026-11-28T10:20:30），列表里只到分钟就够
 function fmtTime(v) {
@@ -38,7 +35,6 @@ function tpl(s, vars) {
 export {
     orgTypeMeta,
     orgStatusMeta,
-    typeLabel,
     fmtTime,
     tpl,
 }
