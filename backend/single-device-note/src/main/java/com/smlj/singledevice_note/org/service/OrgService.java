@@ -92,9 +92,4 @@ public class OrgService {
     public List<TUserOrg> queryUserPosts(String userId) {
         return orgDao.queryUserPosts(userId);
     }
-
-    /** 某工号在某组织下的任职（含历史），没有回 null：编辑人员「新增任职」页的「检测」按钮 */
-    public TUserOrg queryUserOrg(String userId, String orgCode) {
-        return orgDao.queryUserOrg(userId + "|" + orgCode);
-    }
 }

@@ -1,71 +1,69 @@
 <script setup lang="js">
 import gd from "../data/gd.json"
-import {tpl} from "../system/Dict.js"
 import {OrgStore} from "../system/OrgStore.js"
-import {SysX} from "../system/SysX.js"
-import {Singleton} from "@/framework/services/Singleton.js"
 import {ElMessage, ElMessageBox} from "element-plus"
 import {notifyError} from "@/framework/services/net/NwCodeMap.js"
-import {Search} from "@element-plus/icons-vue"
 
 defineOptions({name: 'userFormPost'})
 
 /**
  * 人员资料 · 新增任职（子路由 /home/user-edit/post）
  *
- * 只服务编辑模式：给已有的人再挂一条任职。组织自己选，本页一个「新增任职」按钮立即提交，
- * 不掺和页脚的「保存」（那边管基本信息与任职列表）。
+ * 只服务编辑模式：给已有的人再挂一条任职。所属组织进页签时留空，之后在左侧切换部门会自动填入所选部门（也可手动改），
+ * 本页一个「新增任职」按钮立即提交，不掺和页脚的「保存」（那边管基本信息与任职列表）。
  * 新增人员那一条任职不走这里 —— 它并进了「基本信息」页，随账号由页脚「添加」一次提交。
  *
  * 必须有外部传进来的工号（?user=）：没有工号就没有「给谁加」这回事，
  * 整个表单禁用并说明原因，按钮也不给点 —— 不做「静默失败」。
- *
- * 所属组织配一个圆形「检测」按钮：查这个工号在选中的组织里是否已有任职（含历史），
- * 结果全部走 ElMessage（与新增人员页的「检测工号」同一套提示风格），不在页面上留结果行。
- * 同组织不能有第二条任职的判定键是 t_user_org.id = user_id|org_code，后端仍会再挡一次。
+ * 同组织不能有第二条任职的判定键是 t_user_org.id = user_id|org_code，下拉树里直接隐藏已有任职的部门，
+ * 后端仍会再挡一次。
  */
-const {userId, canAddPost, form, postForm, postRules, dirtyPosts, reloadPosts, resetPostForm, registerValidator} = inject('userFormCtx')
+const {userId, canAddPost, form, postForm, postRules, posts, dirtyPosts, reloadPosts, resetPostForm, registerValidator} = inject('userFormCtx')
 
-const sys = Singleton.getInstance(SysX)
 const router = useRouter()
 const route = useRoute()
 const formRef = ref()
 const saving = ref(false)
 
-// 可选组织：停用 / 已撤销的置灰；新增任职不新建组织，层级上限无需卡
-const orgOptions = computed(() => OrgStore.parentOptions({checkDepth: false}))
+// 该人已有任职的组织（含已离任，同组织不能再加）：既不会被左侧自动填入，也不出现在所属组织下拉树里
+const occupiedCodes = computed(() => new Set((posts.value || []).map(p => p.orgCode)))
+
+// 可选组织：停用 / 已撤销的置灰；已在任职的部门直接隐藏（其下级提升一级保留，仍可挂到下级）；
+// 新增任职不新建组织，层级上限无需卡
+const orgOptions = computed(() => {
+    const prune = list => list.flatMap(n => {
+        const children = prune(n.children || [])
+        if (occupiedCodes.value.has(n.value)) return children
+        return [{...n, children}]
+    })
+    return prune(OrgStore.parentOptions({checkDepth: false}))
+})
 
 const disabled = computed(() => !canAddPost.value)
 
-/* ---------------- 所属组织检测（结果只上 toast，不留结果行） ---------------- */
-
-const checking = ref(false)
-
-function checkOrg() {
-    const code = (postForm.orgCode || '').trim()
-    if (!code) {
-        ElMessage.warning(gd.msg.pickOrgFirst)
+/**
+ * 所属组织：进页签时留空（只有 placeholder），打开页签之后左侧切部门才跟随更新；
+ * 停用 / 已撤销的组织不在可选范围内，跳过不动；该人已有任职的部门（含已离任，同组织不能再加）
+ * 不自动填入，清空保持 placeholder。也可手动选择，切部门后以左侧为准。
+ */
+function syncOrgFromTree() {
+    const o = OrgStore.currentOrg.value
+    if (!o || o.orgStatus !== 1) return
+    const occupied = (posts.value || []).some(p => p.orgCode === o.orgCode)
+    if (occupied) {
+        if (postForm.orgCode) {
+            postForm.orgCode = ''
+            formRef.value?.clearValidate?.(['orgCode'])
+        }
         return
     }
-    checking.value = true
-    sys.checkUserPostExists({user_id: userId, org_code: code}, undefined, () => {}, (r, data) => {
-        checking.value = false
-        if (!r) {
-            notifyError(data, '检测任职失败')
-            return
-        }
-        const d = data.data ?? {}
-        if (!d.exists) {
-            ElMessage.success(gd.msg.orgAvailable)
-            return
-        }
-        // 区分「还在任」与「哪天离任的历史任职」：都是重复，文案说清
-        const end = d.endTime
-        ElMessage.warning(end
-            ? tpl(gd.msg.postEnded, {date: String(end).slice(0, 10)})
-            : gd.msg.postExists)
-    })
+    if (postForm.orgCode === o.orgCode) return
+    postForm.orgCode = o.orgCode
+    formRef.value?.clearValidate?.(['orgCode'])
 }
+
+// 只监听后续切换：不 immediate、不在 onMounted/onActivated 里同步，初次进入保持空白
+watch(() => OrgStore.state.selectedCode, syncOrgFromTree)
 
 onMounted(() => {
     registerValidator('post', {
@@ -138,11 +136,7 @@ function addPost() {
                                 filterable :render-after-expand="false" :expand-on-click-node="false"
                                 style="width:320px" :placeholder="gd.text.pickOrgPlaceholder"
                                 @change="clearOrgValidate"/>
-                <!-- 检测是「这个字段的活动」，跟在控件后面：圆形放大镜按钮（与检测工号/编码同款），
-                     结果全走 ElMessage -->
-                <el-button class="check-btn" :icon="Search" circle title="检测该组织下是否已有此人的任职"
-                           :loading="checking" @click="checkOrg"/>
-                <div class="form-tip">停用 / 已撤销的组织选不到；同一个人在同一组织下只能有一条任职（含已离任）</div>
+                <div class="form-tip">进页签时留空，之后切换左侧部门会自动填入所选部门（该部门已有任职时不填、保持空白）；停用 / 已撤销的组织选不到；同一个人在同一组织下只能有一条任职（含已离任）</div>
             </el-form-item>
             <el-form-item label="任职类型">
                 <el-radio-group v-model="postForm.employmentType">
@@ -200,5 +194,4 @@ function addPost() {
     }
 }
 
-// 检测按钮跟在组织选择器后面（样式在 form-page.scss 的 .check-btn；结果不落页面，全走 ElMessage）
 </style>

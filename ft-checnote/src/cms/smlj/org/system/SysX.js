@@ -77,17 +77,6 @@ class SysX {
         })
     }
 
-    /** 检测工号在某组织下是否已有任职（含历史）：编辑人员「新增任职」页的「检测」按钮 */
-    async checkUserPostExists(paras, signal, onBefore, onAfter) {
-        onBefore?.()
-        ApiX.checkUserPostExists(paras, signal).then(succ => {
-            onAfter?.(true, succ.data)
-        }).catch(fail => {
-            if (isCanceled(fail)) return
-            onAfter?.(false, fail)
-        })
-    }
-
     /** 检测组织编码是否已被占用：新建组织页编码框的「检测」按钮 */
     async checkOrgCodeExists(paras, signal, onBefore, onAfter) {
         onBefore?.()

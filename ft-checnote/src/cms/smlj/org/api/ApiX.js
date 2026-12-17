@@ -37,13 +37,6 @@ export class ApiX {
         return axiosR.get("x/user/exists", {params: paras, signal})
     }
 
-    // 检测某工号是否已在某组织下有任职（含历史）：编辑人员「新增任职」页的「检测」按钮：
-    //   {user_id, org_code} → {exists:false} 或 {exists:true, endTime, isPrimary}
-    // 没有任职也是 200（合法结果），别拿 createUserPost 的 400「用户已存在」来判别
-    static checkUserPostExists(paras, signal) {
-        return axiosR.get("x/user/post-exists", {params: paras, signal})
-    }
-
     // 检测组织编码是否已被占用（新建组织页编码框的「检测」）：
     //   {org_code} → {exists:false} 或 {exists:true, orgName, orgStatus}
     // 没被占用也是 200（合法结果），别拿 createOrg 的「编码已存在」400 来判别

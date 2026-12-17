@@ -246,31 +246,6 @@ public class CUserOrg {
     }
 
     /**
-     * 检测某工号是否已在某组织下有任职（含历史）：编辑人员「新增任职」页的「检测」按钮用。
-     * 与 /user/exists 同一思路：没有任职是合法结果，一律 200 + exists，不拿 /org/user/create
-     * 的 400「用户已存在」来判别。存在时回这条任职的在任状态与主职标记，方便提示里说清。
-     */
-    @GetMapping("/user/post-exists")
-    public Result<Map<String, Object>> userPostExists(@RequestParam("user_id") String userId,
-                                                      @RequestParam("org_code") String orgCode) {
-        String uid = userId == null ? "" : userId.trim();
-        String code = orgCode == null ? "" : orgCode.trim();
-        if (uid.isEmpty() || code.isEmpty()) return Result.fail(400, "user_id 与 org_code 不能为空");
-        try {
-            TUserOrg uo = orgService.queryUserOrg(uid, code);
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("exists", uo != null);
-            if (uo != null) {
-                m.put("endTime", uo.getEndTime());
-                m.put("isPrimary", Boolean.TRUE.equals(uo.getIsPrimary()));
-            }
-            return Result.success(m);
-        } catch (Exception e) {
-            return fail("检测任职失败", e);
-        }
-    }
-
-    /**
      * 某个工号的全部任职（含历史与跨部门兼岗），人员资料页「账号信息」页签用。
      * 编辑模式下这一页可改主职 / 任职类型 / 结束时间 / 备注，保存走 /org/user/update 逐条提交；
      * 开始时间与所属组织在这里只读（调岗走组织移动，不靠改任职）。

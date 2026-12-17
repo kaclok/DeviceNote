@@ -85,10 +85,6 @@
     "userIdFirst": "请先输入工号再检测",
     "userIdInvalid": "请输入 {len} 位数字工号再检测",
     "userIdAvailable": "该工号可用",
-    "birthdayInvalid": "出生日期是 {len} 位数字（yyyyMMdd）",
-    "pickOrgFirst": "请先选择所属组织再检测",
-    "orgAvailable": "该组织可用",
-    "postExists": "该组织下已有此人的在任任职，不能重复添加",
-    "postEnded": "该组织下已有此人的历史任职（{date} 离任），不能重复添加"
+    "birthdayInvalid": "出生日期是 {len} 位数字（yyyyMMdd）"
   }
 }
