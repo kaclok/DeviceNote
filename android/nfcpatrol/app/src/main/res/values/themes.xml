@@ -7,10 +7,13 @@
 
     <style name="Theme.NFCPatrol" parent="Base.Theme.NFCPatrol" />
 
+    <!--
+        启动页必须是不透明的实心窗口：
+        之前是 transparent + windowIsTranslucent + 无 setContentView，
+        一旦启动页卡住，用户看到的是桌面，但全屏透明窗口会吞掉所有触摸（连其他 app 都点不动）。
+    -->
     <style name="SplashTheme" parent="Theme.AppCompat.Light.NoActionBar">
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@drawable/splash_bg</item>
         <item name="android:windowNoTitle">true</item>
-        <item name="android:windowFullscreen">true</item>
     </style>
 </resources>
