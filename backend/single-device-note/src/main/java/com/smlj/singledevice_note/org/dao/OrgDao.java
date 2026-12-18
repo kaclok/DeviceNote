@@ -23,20 +23,23 @@ public interface OrgDao {
 
     /* ================= 查询 ================= */
 
-    /** 直系子组织一页（含在任人数 userCount），排除已撤销 */
+    /** 直系子组织一页（含在任人数 userCount），排除已撤销；as_of 非空时取该时刻历史快照 */
     List<TOrg> queryChildOrgsPage(@Param("org_code") String orgCode,
                                   @Param("offset") int offset,
-                                  @Param("page_size") int pageSize);
+                                  @Param("page_size") int pageSize,
+                                  @Param("as_of") String asOf);
 
     /** 与 queryChildOrgsPage 同条件的总数（口径共用 XML 里的 <sql>） */
-    int countChildOrgs(@Param("org_code") String orgCode);
+    int countChildOrgs(@Param("org_code") String orgCode,
+                       @Param("as_of") String asOf);
 
     /**
      * 拖拽排序用：该上级下**全部**未撤销直系子部门的编码与 sort_no，
      * 顺序与列表页完全一致（sort_no, org_code）—— 拖拽提交的是「第几页的新顺序」，
      * 服务端要按同一口径把这一页插回全量序列后再整体重排。
      */
-    List<TOrg> queryChildOrgsForSort(@Param("org_code") String orgCode);
+    List<TOrg> queryChildOrgsForSort(@Param("org_code") String orgCode,
+                                     @Param("as_of") String asOf);
 
     /** 与 queryUsersPage 同一条件，只取一页（limit/offset）；initial 为姓名首字母（A~Z / # / null=不筛） */
     List<TUserOrg> queryUsersPage(@Param("org_code") String orgCode,
@@ -45,14 +48,16 @@ public interface OrgDao {
                                   @Param("kw") String kw,
                                   @Param("initial") String initial,
                                   @Param("offset") int offset,
-                                  @Param("page_size") int pageSize);
+                                  @Param("page_size") int pageSize,
+                                  @Param("as_of") String asOf);
 
     /** 与 queryUsersPage 同条件的总数，供分页器使用（口径共用 XML 里的 <sql>） */
     int countUsers(@Param("org_code") String orgCode,
                    @Param("is_direct") boolean isDirect,
                    @Param("is_need_history") boolean isNeedHistory,
                    @Param("kw") String kw,
-                   @Param("initial") String initial);
+                   @Param("initial") String initial,
+                   @Param("as_of") String asOf);
 
     /** 单条任职（人员列表行内编辑的基线：拿它比对改了什么、判主职离任） */
     TUserOrg queryUserOrg(@Param("uo_id") String uoId);
@@ -73,7 +78,11 @@ public interface OrgDao {
     TOrg queryOrg(@Param("org_code") String orgCode);
 
     /** 全量组织（默认排除已撤销），供前端一次建树 */
-    List<TOrg> queryAll(@Param("is_need_revoked") boolean isNeedRevoked);
+    /**
+     * 全量组织：as_of 为空走当前态 v_org_current；非空走库函数 org_current_at(as_of) 取该时刻的历史快照。
+     */
+    List<TOrg> queryAll(@Param("is_need_revoked") boolean isNeedRevoked,
+                        @Param("as_of") String asOf);
 
     /** 同一上级下的重名数（已撤销的不算），excludeCode 用于改名时排除自己 */
     int countSiblingName(@Param("parent_org_code") String parentOrgCode,

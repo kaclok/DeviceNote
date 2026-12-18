@@ -1,5 +1,6 @@
 package com.smlj.singledevice_note.org.o;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -22,12 +23,16 @@ public class TUser {
     private String mobile;
     /** 1 正常 2 禁用 3 锁定 */
     private Integer userStatus;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ss")
     private LocalDateTime pwdUpdateTime;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ss")
     private LocalDateTime lastLoginTime;
     /** 存 t_user_org.id（创建时所在部门），不是 user_id */
     private String createBy;
     private String updateBy;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ss")
     private LocalDateTime createTime;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ss")
     private LocalDateTime updateTime;
     private String remark;
 }

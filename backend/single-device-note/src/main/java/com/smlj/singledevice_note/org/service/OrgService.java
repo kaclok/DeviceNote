@@ -18,21 +18,21 @@ public class OrgService {
     private final OrgDao orgDao;
 
     /** 全量组织（默认排除已撤销），前端一次取回建树 */
-    public List<TOrg> queryAll(boolean isNeedRevoked) {
-        return orgDao.queryAll(isNeedRevoked);
+    public List<TOrg> queryAll(boolean isNeedRevoked, String asOf) {
+        return orgDao.queryAll(isNeedRevoked, asOf);
     }
 
     /**
      * 直系子组织分页（管理列表）：只含直接下级、排除已撤销，每行带在任人数。
      * 分页界值同样复用 CbsPage，返回 {rows,total,pageNo,pageSize}。
      */
-    public Map<String, Object> queryChildrenPage(String orgCode, Integer pageNo, Integer pageSize) {
+    public Map<String, Object> queryChildrenPage(String orgCode, Integer pageNo, Integer pageSize, String asOf) {
         int no = CbsPage.pageNo(pageNo);
         int size = CbsPage.pageSize(pageSize);
-        int total = orgDao.countChildOrgs(orgCode);
+        int total = orgDao.countChildOrgs(orgCode, asOf);
         List<TOrg> rows = total == 0
                 ? Collections.emptyList()
-                : orgDao.queryChildOrgsPage(orgCode, CbsPage.offset(no, size), size);
+                : orgDao.queryChildOrgsPage(orgCode, CbsPage.offset(no, size), size, asOf);
         return CbsPage.pageOf(rows, total, no, size);
     }
 
@@ -53,15 +53,16 @@ public class OrgService {
      * 不回吐「有哪些字母」：索引栏是固定清单，由前端常量维护；这里只按 initial 过滤。
      */
     public Map<String, Object> queryUsersPage(String orgCode, boolean isDirect, boolean isNeedHistory,
-                                              String kw, String initial, Integer pageNo, Integer pageSize) {
+                                              String kw, String initial, Integer pageNo, Integer pageSize,
+                                              String asOf) {
         int no = CbsPage.pageNo(pageNo);
         int size = CbsPage.pageSize(pageSize);
         String ini = normalizeInitial(initial);
-        int total = orgDao.countUsers(orgCode, isDirect, isNeedHistory, kw, ini);
+        int total = orgDao.countUsers(orgCode, isDirect, isNeedHistory, kw, ini, asOf);
         // total 为 0 时不再查行，省一次无用查询；也避免 offset 超过总数时的空结果往返
         List<TUserOrg> rows = total == 0
                 ? Collections.emptyList()
-                : orgDao.queryUsersPage(orgCode, isDirect, isNeedHistory, kw, ini, CbsPage.offset(no, size), size);
+                : orgDao.queryUsersPage(orgCode, isDirect, isNeedHistory, kw, ini, CbsPage.offset(no, size), size, asOf);
         return CbsPage.pageOf(rows, total, no, size);
     }
 

@@ -53,6 +53,7 @@
   },
   "format": {
     "dateTime": "YYYY-MM-DD HH:mm",
+    "dateTimeSec": "YYYY-MM-DD HH:mm:ss",
     "isoDateTime": "YYYY-MM-DDTHH:mm:ss"
   },
   "text": {
@@ -67,7 +68,8 @@
     "userRemarkPlaceholder": "账号备注，选填",
     "userIdPlaceholder": "{len} 位工号，如 {sample}",
     "userIdSample": "001234",
-    "birthdayPlaceholder": "yyyyMMdd"
+    "birthdayPlaceholder": "yyyyMMdd",
+    "asOfPlaceholder": "查询历史架构(留空即当前)"
   },
   "msg": {
     "orgNameMax": "名称不超过 {n} 个字",

@@ -346,7 +346,7 @@ public class OrgChangeService {
         int pageNo = CbsPage.pageNo(req.getPageNo());
         int pageSize = CbsPage.pageSize(req.getPageSize());
 
-        List<TOrg> all = orgDao.queryChildOrgsForSort(parentCode);
+        List<TOrg> all = orgDao.queryChildOrgsForSort(parentCode, null);
         if (all.isEmpty()) throw err("「" + parent.getOrgName() + "」下没有可排序的下级组织");
         int from = CbsPage.offset(pageNo, pageSize);
         if (from >= all.size()) throw err("页码超出范围：该组织共 " + all.size() + " 个下级");

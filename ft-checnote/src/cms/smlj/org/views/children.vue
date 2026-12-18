@@ -21,6 +21,9 @@ defineOptions({name: 'orgChildren'})
 const sys = Singleton.getInstance(SysX)
 const {state: orgState, loadOrgs} = OrgStore
 
+// 历史快照只读：只查看该时刻的下级组织与人数，不允许拖拽调序
+const isHistory = computed(() => !!orgState.asOf)
+
 // 拖拽手柄 + 四列：表头与数据行共用这份 grid 模板，改列只改这里。
 // 列宽可拖：DragSortList 首帧按这份模板量宽，之后每列转成 px，拖边界只在这相邻两列间转移宽度
 const COLS = '20px minmax(150px, 1.1fr) minmax(220px, 1.7fr) 90px 90px'
@@ -46,11 +49,13 @@ function loadChildren() {
     AC_children.abort()
     AC_children = new AbortController()
     childLoading.value = true
-    sys.getChildOrgsPage({
+    const paras = {
         org_code: orgState.selectedCode,
         pageNo: childPageNo.value,
         pageSize: childPageSize.value,
-    }, AC_children.signal, () => {}, (r, data) => {
+    }
+    if (orgState.asOf) paras.as_of = orgState.asOf
+    sys.getChildOrgsPage(paras, AC_children.signal, () => {}, (r, data) => {
         childLoading.value = false
         if (!r) {
             notifyError(data, '下级组织加载失败')
@@ -77,12 +82,18 @@ watch(() => orgState.selectedCode, () => {
     reloadIfVisible()
 })
 
+// 切换历史时间 → 回到第一页，按该时刻的下级组织快照重查
+watch(() => orgState.asOf, () => {
+    childPageNo.value = 1
+    reloadIfVisible()
+})
+
 /**
  * 拖拽落点：本地先按新顺序渲染（显示顺序同步成新序号，和后端算出的值一致，不闪），
  * 再把本页编码顺序交给后端。失败就重拉本页 —— 库里没动过，重拉即回到原样，比手拼回滚可靠。
  */
 function onReorder({rows: next}) {
-    if (!orgState.selectedCode || childSaving.value) return
+    if (!orgState.selectedCode || childSaving.value || orgState.asOf) return
     const base = (childPageNo.value - 1) * childPageSize.value
     childRows.value = next.map((r, i) => ({...r, sortNo: base + i + 1}))
     childSaving.value = true
@@ -122,7 +133,7 @@ onUnmounted(() => {
 <template>
     <div ref="childPaneRef" class="tab-pane">
         <DragSortList v-loading="childLoading" class="child-list" :rows="childRows" row-key="orgCode"
-                      :cols="COLS" :disabled="childSaving" @reorder="onReorder">
+                      :cols="COLS" :disabled="childSaving || isHistory" @reorder="onReorder">
             <template #head>
                 <span></span>
                 <span>部门名称</span>

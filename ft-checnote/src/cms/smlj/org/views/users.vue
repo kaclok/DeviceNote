@@ -89,6 +89,7 @@ function loadUsers(keepScroll = false) {
     const k = kw.value.trim()
     if (k) paras.kw = k
     if (initial.value) paras.initial = initial.value
+    if (orgState.asOf) paras.as_of = orgState.asOf
     sys.getOrgUsers(paras, AC_users.signal, () => {}, (r, data) => {
         if (r) {
             const page = data.data ?? {}
@@ -114,10 +115,13 @@ function loadUsers(keepScroll = false) {
  * 前端不做本地判重 —— 列表只是分页里的一页，看不到全部任职。
  */
 // 停用 / 已撤销的组织不接收新人（后端同样会拒，这里只负责说清原因并置灰入口）
-const canAdd = computed(() => currentOrg.value?.orgStatus === 1)
+// 历史快照只读：只用于查看所选时刻的在任人员，不提供新增/行内修改
+const isHistory = computed(() => !!orgState.asOf)
+const canAdd = computed(() => currentOrg.value?.orgStatus === 1 && !isHistory.value)
 const addTip = computed(() => {
     const o = currentOrg.value
     if (!o) return '请先在左侧选择组织'
+    if (isHistory.value) return '历史快照只读；清空右上角时间回到当前后可新增人员'
     if (o.orgStatus === 3) return '已撤销的组织不能新增人员'
     if (o.orgStatus === 2) return '已停用的组织不能新增人员，请先启用'
     return '新增人员'
@@ -243,6 +247,12 @@ watch(() => orgState.selectedCode, () => {
     reloadIfVisible()
 })
 
+// 切换历史时间 → 同样回到第一页，按该时刻重新查人员清单
+watch(() => orgState.asOf, () => {
+    pageNo.value = 1
+    reloadIfVisible()
+})
+
 function onFilterChange() {
     pageNo.value = 1
     loadUsers()
@@ -318,7 +328,8 @@ onUnmounted(() => {
             </el-tooltip>
             <div class="spacer"></div>
             <el-switch v-model="includeChildren" active-text="含下级组织" @change="onFilterChange"/>
-            <el-switch v-model="includeHistory" active-text="含历史任职" @change="onFilterChange"/>
+            <el-switch v-model="includeHistory" active-text="含历史任职" :disabled="isHistory"
+                       @change="onFilterChange"/>
         </div>
 
         <div class="list-wrap">
@@ -344,13 +355,13 @@ onUnmounted(() => {
                         <template #default="{row}">
                             <el-tooltip placement="top" :content="primaryTip(row)"
                                         :show-after="gd.ui.tooltipDelay">
-                                <el-switch v-model="row.isPrimary" size="small" :disabled="!!row.endTime"/>
+                                <el-switch v-model="row.isPrimary" size="small" :disabled="isHistory || !!row.endTime"/>
                             </el-tooltip>
                         </template>
                     </el-table-column>
                     <el-table-column label="任职类型" width="100" align="center">
                         <template #default="{row}">
-                            <el-select v-model="row.employmentType" size="small" style="width:84px">
+                            <el-select v-model="row.employmentType" size="small" :disabled="isHistory" style="width:84px">
                                 <el-option v-for="t in gd.employmentTypes" :key="t.id" :label="t.desc"
                                            :value="t.id"/>
                             </el-select>
@@ -359,7 +370,7 @@ onUnmounted(() => {
                     <el-table-column label="开始时间" width="152">
                         <template #default="{row}">
                             <el-date-picker v-model="row.startTime" type="datetime" size="small"
-                                            :clearable="false"
+                                            :clearable="false" :disabled="isHistory"
                                             :format="gd.format.dateTime" :value-format="gd.format.isoDateTime"
                                             style="width:136px"/>
                         </template>
@@ -368,7 +379,7 @@ onUnmounted(() => {
                         <template #default="{row}">
                             <el-date-picker v-model="row.endTime" type="datetime" size="small"
                                             :format="gd.format.dateTime" :value-format="gd.format.isoDateTime"
-                                            :disabled="row.isPrimary"
+                                            :disabled="isHistory || row.isPrimary"
                                             :placeholder="row.isPrimary ? '主职不可结束' : '留空 = 在任'"
                                             style="width:136px"/>
                         </template>
@@ -377,7 +388,7 @@ onUnmounted(() => {
                     <el-table-column label="操作" width="100" align="center" fixed="right">
                         <template #default="{row}">
                             <el-button link type="primary" size="small" @click="openEdit(row)">编辑</el-button>
-                            <el-button link type="primary" size="small" :disabled="!isDirty(row)"
+                            <el-button link type="primary" size="small" :disabled="isHistory || !isDirty(row)"
                                        :loading="savingId === row.uoId" @click="saveRow(row)">保存</el-button>
                         </template>
                     </el-table-column>

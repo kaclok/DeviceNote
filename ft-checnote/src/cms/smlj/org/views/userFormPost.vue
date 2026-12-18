@@ -1,6 +1,8 @@
 <script setup lang="js">
 import gd from "../data/gd.json"
 import {OrgStore} from "../system/OrgStore.js"
+import {SysX} from "../system/SysX.js"
+import {Singleton} from "@/framework/services/Singleton.js"
 import {ElMessage, ElMessageBox} from "element-plus"
 import {notifyError} from "@/framework/services/net/NwCodeMap.js"
 
@@ -22,6 +24,7 @@ const {userId, canAddPost, form, postForm, postRules, posts, dirtyPosts, reloadP
 
 const router = useRouter()
 const route = useRoute()
+const sys = Singleton.getInstance(SysX)
 const formRef = ref()
 const saving = ref(false)
 

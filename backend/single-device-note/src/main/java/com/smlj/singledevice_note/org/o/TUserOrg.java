@@ -1,5 +1,6 @@
 package com.smlj.singledevice_note.org.o;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -32,8 +33,10 @@ public class TUserOrg {
     /** 任职类型：1 正式 2 兼职 3 借调 4 临时 */
     private Integer employmentType;
     /** 任职开始时间 */
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ss")
     private LocalDateTime startTime;
     /** 任职结束时间；null = 在任。带历史任职时用它区分是否已离岗 */
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ss")
     private LocalDateTime endTime;
     /** 姓名拼音首字母（A~Z，非汉字为 #），由库函数 py_initial 算好带出来，前端字母索引栏用 */
     private String nameInitial;

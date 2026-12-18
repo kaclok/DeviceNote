@@ -17,6 +17,8 @@ const state = reactive({
     rows: [],
     loading: false,
     selectedCode: '',
+    // 历史快照时间（''=当前态；非空=按该时刻查组织树，格式 YYYY-MM-DDTHH:mm:ss）
+    asOf: '',
     // 最后一个页签路由：表单页（新建/更名/移动/新增人员）取消或提交后回到这里，
     // 深链直接进表单页时也靠它兜底，比 router.back() 稳（历史里可能没有上一页）
     lastTabPath: '/home/info',
@@ -56,6 +58,7 @@ let AC_org = new AbortController()
 
 /**
  * 拉全量组织（不含已撤销，全库百余个节点，一次建树比逐层请求省事）。
+ * asOf 非空时带 as_of 参数取该时刻的历史快照（名称/编码搜索都在返回的快照上本地过滤）。
  * keepSelection=true 时尽量保住当前选中项，选中项没了就落回根组织；
  * after 在树重挂载之后执行（新建组织后展开路径 / 定位用）。
  */
@@ -63,7 +66,9 @@ function loadOrgs(keepSelection = true, after) {
     AC_org.abort()
     AC_org = new AbortController()
     state.loading = true
-    sys.getOrgAll({is_need_revoked: false}, AC_org.signal, () => {}, (r, data) => {
+    const params = {is_need_revoked: false}
+    if (state.asOf) params.as_of = state.asOf
+    sys.getOrgAll(params, AC_org.signal, () => {}, (r, data) => {
         state.loading = false
         if (!r) {
             notifyError(data, '组织树加载失败')
@@ -84,6 +89,14 @@ function loadOrgs(keepSelection = true, after) {
 
 function selectOrg(code) {
     if (code !== state.selectedCode) state.selectedCode = code
+}
+
+/** 切换历史快照时间（''= 回到当前态）：重新拉树，选中项尽量保留，不存在则落回根组织 */
+function setAsOf(asOf) {
+    const v = asOf || ''
+    if (v === state.asOf) return
+    state.asOf = v
+    loadOrgs(true)
 }
 
 /* ---------------- 旧快照 / 树定位 ---------------- */
@@ -154,6 +167,7 @@ export const OrgStore = {
     currentOrg,
     parentName,
     loadOrgs,
+    setAsOf,
     selectOrg,
     parentOptions,
     previewFullName,

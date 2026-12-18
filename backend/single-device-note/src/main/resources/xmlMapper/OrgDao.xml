@@ -57,7 +57,14 @@
         下面 <sql id="childOrgWhere"> 是计数与分页共用的唯一条件，改条件只改这一处。
     -->
     <sql id="childOrgWhere">
-        from public.v_org_current o
+        <choose>
+            <when test="as_of != null and as_of != ''">
+                from public.v_org_history(cast(#{as_of} as timestamptz)) o
+            </when>
+            <otherwise>
+                from public.v_org_current o
+            </otherwise>
+        </choose>
         where o.parent_org_code = #{org_code}
           and o.org_status &lt;&gt; 3
     </sql>
@@ -71,21 +78,41 @@
                o.org_status,
                o.sort_no,
                o.remark,
-               (select count(distinct uo.user_id)
-                from public.t_user_org uo
-                where uo.end_time is null
-                  and uo.org_code in (
-                      with recursive sub as (
-                          select c0.org_code
-                          from public.v_org_current c0
-                          where c0.org_code = o.org_code
-                          union all
-                          select c.org_code
-                          from public.v_org_current c
-                                   join sub p on c.parent_org_code = p.org_code
-                      )
-                      select org_code from sub
-                  )) as user_count
+               <choose>
+                   <when test="as_of != null and as_of != ''">
+                       (select count(distinct uh.user_id)
+                        from public.v_user_org_history(cast(#{as_of} as timestamptz)) uh
+                        where uh.org_code in (
+                            with recursive sub as (
+                                select c0.org_code
+                                from public.v_org_history(cast(#{as_of} as timestamptz)) c0
+                                where c0.org_code = o.org_code
+                                union all
+                                select c.org_code
+                                from public.v_org_history(cast(#{as_of} as timestamptz)) c
+                                         join sub p on c.parent_org_code = p.org_code
+                            )
+                            select org_code from sub
+                        )) as user_count
+                   </when>
+                   <otherwise>
+                       (select count(distinct uo.user_id)
+                        from public.t_user_org uo
+                        where uo.end_time is null
+                          and uo.org_code in (
+                              with recursive sub as (
+                                  select c0.org_code
+                                  from public.v_org_current c0
+                                  where c0.org_code = o.org_code
+                                  union all
+                                  select c.org_code
+                                  from public.v_org_current c
+                                           join sub p on c.parent_org_code = p.org_code
+                              )
+                              select org_code from sub
+                          )) as user_count
+                   </otherwise>
+               </choose>
         <include refid="childOrgWhere"/>
         order by o.sort_no, o.org_code
         limit #{page_size} offset #{offset}
@@ -118,14 +145,30 @@
         改条件只改这一处，避免 count 与实际行集合对不上（分页总数会错）。
     -->
     <sql id="userOrgSelect">
-        select uo.id as uo_id,
+        select
+        <choose>
+            <when test="as_of != null and as_of != ''">
+                uo.uo_id as uo_id,
+            </when>
+            <otherwise>
+                uo.id as uo_id,
+            </otherwise>
+        </choose>
                uo.user_id,
                u.user_name,
                u.mobile,
                u.user_status,
                uo.org_code,
+        <choose>
+            <when test="as_of != null and as_of != ''">
+               uo.org_name,
+               uo.org_full_name,
+            </when>
+            <otherwise>
                o.org_name,
                o.org_full_name,
+            </otherwise>
+        </choose>
                uo.is_primary,
                uo.employment_type,
                uo.start_time,
@@ -134,19 +177,44 @@
                public.py_initial(u.user_name) as name_initial
     </sql>
 
+    <!-- as_of 非空：任职取 v_user_org_history(as_of)（该时刻在任人员），组织树也用历史版本递归 -->
     <sql id="userOrgFrom">
-        from public.t_user_org uo
-                 join public.t_user u on u.user_id = uo.user_id
-                 join public.v_org_current o on o.org_code = uo.org_code
+        <choose>
+            <when test="as_of != null and as_of != ''">
+                from public.v_user_org_history(cast(#{as_of} as timestamptz)) uo
+                join public.t_user u on u.user_id = uo.user_id
+            </when>
+            <otherwise>
+                from public.t_user_org uo
+                join public.t_user u on u.user_id = uo.user_id
+                join public.v_org_current o on o.org_code = uo.org_code
+            </otherwise>
+        </choose>
         <if test="is_direct == false">
                  join (
                      with recursive sub as (
                          select c0.org_code, 0 as distance
-                         from public.v_org_current c0
+                         from
+                         <choose>
+                             <when test="as_of != null and as_of != ''">
+                                 public.v_org_history(cast(#{as_of} as timestamptz)) c0
+                             </when>
+                             <otherwise>
+                                 public.v_org_current c0
+                             </otherwise>
+                         </choose>
                          where c0.org_code = #{org_code}
                          union all
                          select c.org_code, p.distance + 1
-                         from public.v_org_current c
+                         from
+                         <choose>
+                             <when test="as_of != null and as_of != ''">
+                                 public.v_org_history(cast(#{as_of} as timestamptz)) c
+                             </when>
+                             <otherwise>
+                                 public.v_org_current c
+                             </otherwise>
+                         </choose>
                                   join sub p on c.parent_org_code = p.org_code
                      )
                      select org_code, distance from sub
@@ -160,7 +228,9 @@
                 uo.org_code = #{org_code}
             </if>
             <if test="is_need_history == false">
-                and uo.end_time is null
+                <if test="as_of == null or as_of == ''">
+                    and uo.end_time is null
+                </if>
             </if>
             <if test="kw != null and kw != ''">
                 and (u.user_name like '%' || #{kw} || '%' or uo.user_id like '%' || #{kw} || '%')
@@ -187,8 +257,16 @@
                 order by uo.is_primary desc, u.user_name collate "zh-x-icu", uo.user_id, uo.start_time desc
             </when>
             <otherwise>
-                order by r.distance, o.sort_no, o.org_code, uo.is_primary desc,
-                         u.user_name collate "zh-x-icu", uo.user_id, uo.start_time desc
+                <choose>
+                    <when test="as_of != null and as_of != ''">
+                        order by r.distance, uo.org_code, uo.is_primary desc,
+                                 u.user_name collate "zh-x-icu", uo.user_id, uo.start_time desc
+                    </when>
+                    <otherwise>
+                        order by r.distance, o.sort_no, o.org_code, uo.is_primary desc,
+                                 u.user_name collate "zh-x-icu", uo.user_id, uo.start_time desc
+                    </otherwise>
+                </choose>
             </otherwise>
         </choose>
     </sql>
@@ -275,17 +353,25 @@
         全量组织（默认排除已撤销）：供前端一次取回建树。
         本库只有百余个节点，一次取回比逐层懒加载更快，搜索/展开也能在前端本地完成；
         组织变更后前端重新拉一次即可看到最新结构。
+        as_of 非空时改用库函数 v_org_history(as_of) 取该时刻的历史快照（前端传本地时间串，按 Asia/Shanghai 解释）。
     -->
     <select id="queryAll" resultMap="orgMap">
-        select org_code, org_name, org_full_name, parent_org_code, org_type, org_status,
-               sort_no, version_no, remark
-        from public.v_org_current
+        select o.org_code, o.org_name, o.org_full_name, o.parent_org_code, o.org_type, o.org_status,
+               o.sort_no, o.version_no, o.remark
+        <choose>
+            <when test="as_of != null and as_of != ''">
+                from public.v_org_history(cast(#{as_of} as timestamptz)) o
+            </when>
+            <otherwise>
+                from public.v_org_current o
+            </otherwise>
+        </choose>
         <where>
             <if test="is_need_revoked == false">
-                org_status &lt;&gt; 3
+                o.org_status &lt;&gt; 3
             </if>
         </where>
-        order by sort_no, org_code
+        order by o.sort_no, o.org_code
     </select>
 
     <!-- 同一上级下重名检查：已撤销的不算占用（撤销后名称允许复用） -->

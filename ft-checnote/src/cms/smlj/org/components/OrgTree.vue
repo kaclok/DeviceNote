@@ -155,7 +155,8 @@ function typeClass(type) {
     .tree-search {
         display: flex;
         align-items: center;
-        gap: 8px;
+        flex-wrap: wrap;
+        gap: 6px;
         padding: 0 4px 10px;
 
         .kw {

@@ -46,6 +46,8 @@ const editRules = {
 
 const isRevoked = computed(() => currentOrg.value?.orgStatus === 3)
 const isRoot = computed(() => !currentOrg.value?.parentOrgCode)
+// 左侧选了历史时间：只读展示历史快照，避免把旧值当当前值保存
+const isHistory = computed(() => !!OrgStore.state.asOf)
 // 上级候选：剔除自己与整棵子树，停用 / 已撤销置灰（与新建页同一份口径）
 const parentOptions = computed(() => OrgStore.parentOptions({
     excludeCode: currentOrg.value?.orgCode || '',
@@ -128,7 +130,10 @@ function saveEdit() {
 
 <template>
     <div class="tab-pane">
-        <el-form ref="editFormRef" :model="editForm" :rules="editRules" label-width="96px" class="edit-form">
+        <el-alert v-if="isHistory" type="warning" :closable="false" show-icon class="history-tip"
+                  :title="`当前查看的是历史快照（${OrgStore.state.asOf.replace('T', ' ')}），只读；清空左侧时间回到当前态后可编辑`"/>
+        <el-form ref="editFormRef" :model="editForm" :rules="editRules" label-width="96px" class="edit-form"
+                 :disabled="isHistory">
             <el-form-item label="组织名称" prop="orgName">
                 <el-input v-model="editForm.orgName" :maxlength="gd.limits.orgNameMax"
                           :placeholder="gd.text.orgNamePlaceholder" :disabled="isRevoked"
@@ -182,7 +187,7 @@ function saveEdit() {
             </el-form-item>
 
             <el-form-item>
-                <el-button type="primary" :loading="saving" :disabled="isRevoked" @click="saveEdit">
+                <el-button type="primary" :loading="saving" :disabled="isRevoked || isHistory" @click="saveEdit">
                     保存修改
                 </el-button>
                 <el-button @click="resetEdit">重置</el-button>
@@ -197,6 +202,10 @@ function saveEdit() {
 // 不限宽：组织全称一类的长文本要能跟着面板宽度走，靠 textarea 自动换行显示完整
 .edit-form {
     max-width: 100%;
+}
+
+.history-tip {
+    margin-bottom: 10px;
 }
 
 .form-tip {

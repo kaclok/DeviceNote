@@ -22,6 +22,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,27 +53,48 @@ public class CUserOrg {
     public Result<Map<String, Object>> childrenPage(
             @RequestParam("org_code") String orgCode,
             @RequestParam(value = "pageNo", required = false) Integer pageNo,
-            @RequestParam(value = "pageSize", required = false) Integer pageSize) {
+            @RequestParam(value = "pageSize", required = false) Integer pageSize,
+            @RequestParam(value = "as_of", required = false) String asOf) {
         try {
             if (orgCode == null || orgCode.isBlank()) return Result.fail("org_code 不能为空");
-            return Result.success(orgService.queryChildrenPage(orgCode.trim(), pageNo, pageSize));
+            String ts = checkAsOf(asOf);
+            return Result.success(orgService.queryChildrenPage(orgCode.trim(), pageNo, pageSize, ts));
+        } catch (IllegalArgumentException e) {
+            return Result.fail(400, e.getMessage());
         } catch (Exception e) {
-            log.error("查询直系子组织分页失败 org_code={}", orgCode, e);
+            log.error("查询直系子组织分页失败 org_code={} as_of={}", orgCode, asOf, e);
             return Result.fail(e.getMessage());
         }
+    }
+
+    /** as_of 归一：空/空白 → null；非空必须是 yyyy-MM-ddTHH:mm:ss，否则抛 IllegalArgumentException(400) */
+    private String checkAsOf(String asOf) {
+        String ts = asOf == null ? "" : asOf.trim();
+        if (ts.isEmpty()) return null;
+        try {
+            LocalDateTime.parse(ts);
+        } catch (DateTimeParseException ex) {
+            throw new IllegalArgumentException("as_of 格式应为 yyyy-MM-ddTHH:mm:ss");
+        }
+        return ts;
     }
 
     /**
      * 全量组织（默认排除已撤销）。前端拿它一次建树，搜索/展开都在本地做。
      * is_need_revoked = true 时把已撤销的也带上（管理页需要看撤销态时用）。
+     * as_of = 历史时刻（yyyy-MM-ddTHH:mm:ss，按 Asia/Shanghai 解释）：传了则返回该时刻的历史组织快照，
+     * 不传走当前态；搜索（名称/编码）由前端在这份快照上本地过滤。
      */
     @GetMapping("/org/all")
     public Result<List<TOrg>> all(
-            @RequestParam(value = "is_need_revoked", defaultValue = "false") boolean isNeedRevoked) {
+            @RequestParam(value = "is_need_revoked", defaultValue = "false") boolean isNeedRevoked,
+            @RequestParam(value = "as_of", required = false) String asOf) {
         try {
-            return Result.success(orgService.queryAll(isNeedRevoked));
+            return Result.success(orgService.queryAll(isNeedRevoked, checkAsOf(asOf)));
+        } catch (IllegalArgumentException e) {
+            return Result.fail(400, e.getMessage());
         } catch (Exception e) {
-            log.error("查询组织全量失败 is_need_revoked={}", isNeedRevoked, e);
+            log.error("查询组织全量失败 is_need_revoked={} as_of={}", isNeedRevoked, asOf, e);
             return Result.fail(e.getMessage());
         }
     }
@@ -94,15 +117,18 @@ public class CUserOrg {
             @RequestParam(value = "kw", required = false) String kw,
             @RequestParam(value = "initial", required = false) String initial,
             @RequestParam(value = "pageNo", required = false) Integer pageNo,
-            @RequestParam(value = "pageSize", required = false) Integer pageSize) {
+            @RequestParam(value = "pageSize", required = false) Integer pageSize,
+            @RequestParam(value = "as_of", required = false) String asOf) {
         try {
             if (orgCode == null || orgCode.isBlank()) return Result.fail("org_code 不能为空");
             return Result.success(orgService.queryUsersPage(
                     orgCode.trim(), isDirect, isNeedHistory, kw == null ? null : kw.trim(),
-                    initial, pageNo, pageSize));
+                    initial, pageNo, pageSize, checkAsOf(asOf)));
+        } catch (IllegalArgumentException e) {
+            return Result.fail(400, e.getMessage());
         } catch (Exception e) {
-            log.error("查询组织人员失败 org_code={} is_direct={} is_need_history={} kw={} initial={}",
-                    orgCode, isDirect, isNeedHistory, kw, initial, e);
+            log.error("查询组织人员失败 org_code={} is_direct={} is_need_history={} kw={} initial={} as_of={}",
+                    orgCode, isDirect, isNeedHistory, kw, initial, asOf, e);
             return Result.fail(e.getMessage());
         }
     }

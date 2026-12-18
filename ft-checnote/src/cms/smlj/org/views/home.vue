@@ -18,7 +18,7 @@ import {Plus} from "@element-plus/icons-vue"
  * 给子路由挂 keep-alive（页签切回来不丢页码与搜索词；表单页不缓存）。
  * 新建组织入口（圆形 + 按钮）紧跟在概要行组织名后面，各页签共用；更名 / 移动 / 状态都在组织信息页表单里编辑。
  */
-const {state: orgState, orgTree, currentOrg, loadOrgs, selectOrg} = OrgStore
+const {state: orgState, orgTree, currentOrg, selectOrg} = OrgStore
 
 const route = useRoute()
 const router = useRouter()
@@ -31,6 +31,11 @@ const isDisabled = computed(() => currentOrg.value?.orgStatus === 2)
 function goCreate() {
     const c = currentOrg.value?.orgCode
     router.push({path: '/home/create', query: c ? {org: c} : {}})
+}
+
+// 左侧日历切换历史快照：重拉该时刻的组织树（名称/编码搜索都在快照上本地过滤）
+function onAsOfChange(v) {
+    OrgStore.setAsOf(v)
 }
 
 // 页签 = 子路由：URL 直接反映当前页签，刷新 / 分享都停在原页签。
@@ -60,7 +65,7 @@ const isFormRoute = computed(() => !!route.meta?.form)
 
 /* ================= 生命周期 ================= */
 onMounted(() => {
-    loadOrgs(false)
+    OrgStore.loadOrgs(false)
     // 表单页是独立的路由组件，拿不到 OrgTree 的 ref：把「清筛选 / 展开定位」交给 store，
     // 新建、移动成功后靠它把树定位到目标节点
     OrgStore.bindTree({
@@ -85,7 +90,10 @@ watch(() => route.path, p => {
                 <span class="dim">组织树·人员·变更</span>
             </div>
             <div class="head-right">
-                <el-button @click="loadOrgs(true)">刷新</el-button>
+                <el-date-picker class="as-of" type="datetime" :model-value="orgState.asOf"
+                                :format="gd.format.dateTimeSec" :value-format="gd.format.isoDateTime"
+                                :placeholder="gd.text.asOfPlaceholder" :clearable="true"
+                                @update:model-value="onAsOfChange"/>
             </div>
         </header>
 
@@ -109,10 +117,13 @@ watch(() => route.path, p => {
                                         effect="plain">
                                     {{ orgStatusMeta(currentOrg.orgStatus).desc || currentOrg.orgStatus }}
                                 </el-tag>
+                                <el-tag v-if="orgState.asOf" size="small" type="warning" effect="plain">
+                                    历史快照 {{ orgState.asOf.replace('T', ' ') }}
+                                </el-tag>
                                 <!-- 新建组织入口：跟着组织名走（与旧版「操作 → 新建」同位置），各页签共用 -->
                                 <el-tooltip content="新建组织" placement="top" :show-after="gd.ui.tooltipDelay">
                                     <el-button class="create-btn" type="primary" plain circle size="small"
-                                               :icon="Plus" :disabled="isRevoked || isDisabled"
+                                               :icon="Plus" :disabled="isRevoked || isDisabled || !!orgState.asOf"
                                                aria-label="新建组织" @click="goCreate"/>
                                 </el-tooltip>
                             </div>
@@ -176,6 +187,10 @@ watch(() => route.path, p => {
                 font-weight: 600;
                 letter-spacing: 1px;
             }
+        }
+
+        .head-right .as-of {
+            width: 300px;
         }
     }
 
