@@ -405,7 +405,7 @@ public class OrgChangeService {
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> updateUserPost(OrgUserUpdateReq req) {
         String uoId = requireText(req.getUoId(), "uoId 不能为空");
-        TUserOrg cur = orgDao.queryUserOrg(uoId);
+        TUserOrg cur = orgDao.queryUserOrg(uoId, null);
         if (cur == null) throw err("任职记录不存在：" + uoId);
 
         Integer type = req.getEmploymentType();
@@ -460,9 +460,18 @@ public class OrgChangeService {
             demoted = orgDao.clearOtherPrimary(cur.getUserId(), uoId);
         }
 
-        orgDao.updateUserPost(uoId, type, start, end, primary);
-        // 备注单独写：那条语句里 null = 清空，与上面四项的 null 语义不同，不能并进去
-        if (remarkGiven) orgDao.updateUserPostRemark(uoId, remark);
+        // 任职属性全部走版本：追加一条新版本（is_primary/类型/起止/备注），旧版本由库触发器收口
+        TUserOrg post = new TUserOrg();
+        post.setUoId(uoId);
+        post.setUserId(cur.getUserId());
+        post.setOrgCode(cur.getOrgCode());
+        post.setIsPrimary(primary);
+        post.setEmploymentType(type);
+        post.setStartTime(start);
+        post.setEndTime(end);
+        // 备注 null = 不改时沿用当前版本原值；显式传空串则清空（上面已归一成 null）
+        post.setRemark(remarkGiven ? remark : cur.getRemark());
+        orgDao.insertUserOrgVersion(post);
         log.info("任职调整 uoId={} user={} org={} type={} start={} end={} primary={} demoted={} remarkGiven={} operator={}",
                 uoId, cur.getUserId(), cur.getOrgCode(), type, start, end, primary, demoted, remarkGiven, req.getOperator());
 
@@ -508,7 +517,7 @@ public class OrgChangeService {
 
         // ① 同一组织下只能有一条任职：id 就是主键，撞了直接给「用户已存在」
         String uoId = userId + "|" + orgCode;
-        TUserOrg exists = orgDao.queryUserOrg(uoId);
+        TUserOrg exists = orgDao.queryUserOrg(uoId, null);
         if (exists != null) {
             throw err(exists.getEndTime() == null
                     ? "用户已存在"
@@ -557,7 +566,9 @@ public class OrgChangeService {
         post.setEmploymentType(type);
         post.setStartTime(start);
         post.setRemark(StringUtils.hasText(req.getRemark()) ? req.getRemark().trim() : null);
+        // 身份表 + 首版（版本表）：首版 valid_from 取任职开始时间，属性变更都往后追加版本
         orgDao.insertUserOrg(post);
+        orgDao.insertUserOrgInitial(post);
 
         log.info("新增人员 user={} org={} type={} start={} primary={} userCreated={} demoted={} operator={}",
                 userId, orgCode, type, start, primary, userCreated, demoted, req.getOperator());

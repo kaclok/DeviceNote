@@ -136,7 +136,7 @@ function primaryTip(row) {
 
         <!-- 有任职才画分页条：总条数按全量算（含历史），改的是别的页也照常保存 -->
         <el-pagination v-if="posts.length" v-model:current-page="page" v-model:page-size="pageSize"
-                       :total="posts.length" :page-sizes="gd.defaults.postPageSizes" small
+                       :total="posts.length" :page-sizes="gd.defaults.postPageSizes" size="small"
                        layout="total, sizes, prev, pager, next"
                        class="list-pager"/>
     </div>

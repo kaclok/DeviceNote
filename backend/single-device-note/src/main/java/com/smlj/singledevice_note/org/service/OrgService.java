@@ -91,6 +91,6 @@ public class OrgService {
      * 只读展示，改任职仍然走人员列表的行内保存（那条路径有主职/离任的整套校验）。
      */
     public List<TUserOrg> queryUserPosts(String userId) {
-        return orgDao.queryUserPosts(userId);
+        return orgDao.queryUserPosts(userId, null);
     }
 }

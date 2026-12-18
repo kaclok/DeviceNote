@@ -97,7 +97,7 @@
                    </when>
                    <otherwise>
                        (select count(distinct uo.user_id)
-                        from public.t_user_org uo
+                        from public.v_user_org_current uo
                         where uo.end_time is null
                           and uo.org_code in (
                               with recursive sub as (
@@ -185,7 +185,7 @@
                 join public.t_user u on u.user_id = uo.user_id
             </when>
             <otherwise>
-                from public.t_user_org uo
+                from public.v_user_org_current uo
                 join public.t_user u on u.user_id = uo.user_id
                 join public.v_org_current o on o.org_code = uo.org_code
             </otherwise>
@@ -290,7 +290,7 @@
     <!-- 单条任职：人员列表行内编辑要先拿库里的原值，才能判「有没有真改」与「是不是主职离任」 -->
     <select id="queryUserOrg" resultMap="userOrgMap">
         <include refid="userOrgSelect"/>
-        from public.t_user_org uo
+        from public.v_user_org_current uo
                  join public.t_user u on u.user_id = uo.user_id
                  join public.v_org_current o on o.org_code = uo.org_code
         where uo.id = #{uo_id}
@@ -304,7 +304,7 @@
     -->
     <select id="queryUserPosts" resultMap="userOrgMap">
         <include refid="userOrgSelect"/>
-        from public.t_user_org uo
+        from public.v_user_org_current uo
                  join public.t_user u on u.user_id = uo.user_id
                  join public.v_org_current o on o.org_code = uo.org_code
         where uo.user_id = #{user_id}
@@ -317,7 +317,7 @@
     <!-- 除本条外的在任主职数：为 0 时结束这条主职 = 该人失去唯一主职，服务层会拒 -->
     <select id="countOtherActivePrimary" resultType="int">
         select count(*)
-        from public.t_user_org
+        from public.v_user_org_current
         where user_id = #{user_id}
           and id &lt;&gt; #{uo_id}
           and is_primary
@@ -424,7 +424,7 @@
                      join sub p on c.parent_org_code = p.org_code
         )
         select count(*)
-        from public.t_user_org uo
+        from public.v_user_org_current uo
         where uo.end_time is null
           and uo.org_code in (select org_code from sub)
     </select>
@@ -490,40 +490,37 @@
     </update>
 
     <!--
-        任职四项整体覆盖写：end_time 传 null 就是「改回在任」，所以要显式赋 null，
-        不能学 updateOrg 用 <set>+非 null 拼接（那样一离任就无法撤销）。
-        employment_type / start_time 服务层已校验非空，end_time 显式给 jdbcType，PG 才不报「无法推断类型」。
-        is_primary 由服务层保证非空（前端没传就回填库里的原值），同样显式写。
+        新增任职首版：属性全部落版本表；valid_from 取任职开始时间（覆盖任职全期）。
+        版本号、valid_to、回写 t_user_org.version_no 都由版本触发器处理。
     -->
-    <update id="updateUserPost">
-        update public.t_user_org
-        set employment_type = #{employment_type,jdbcType=SMALLINT},
-            start_time      = #{start_time,jdbcType=TIMESTAMP},
-            end_time        = #{end_time,jdbcType=TIMESTAMP},
-            is_primary      = #{is_primary,jdbcType=BOOLEAN}
-        where id = #{uo_id}
-    </update>
+    <insert id="insertUserOrgInitial">
+        insert into public.t_user_org_version(uo_id, is_primary, employment_type, start_time, end_time, remark, valid_from)
+        values (#{uoId}, #{isPrimary,jdbcType=BOOLEAN}, #{employmentType,jdbcType=SMALLINT},
+                #{startTime,jdbcType=TIMESTAMP}, #{endTime,jdbcType=TIMESTAMP},
+                #{remark,jdbcType=VARCHAR}, #{startTime,jdbcType=TIMESTAMP})
+    </insert>
 
     <!--
-        只改任职备注。单开一条而不是并进 updateUserPost：那边 end_time 传 null 的语义是「改回在任」，
-        而这里 null 是「清空备注」，两种 null 语义混在一条 SQL 里迟早出事。
-        服务层已把空串归一成 null，所以这里无条件写。
+        任职属性变更（主职 / 类型 / 起止 / 备注）：追加一条新版本。
+        本方法不传 valid_from，触发器取 clock_timestamp()；旧版本自动收口 valid_to。
     -->
-    <update id="updateUserPostRemark">
-        update public.t_user_org
-        set remark = #{remark,jdbcType=VARCHAR}
-        where id = #{uo_id}
-    </update>
+    <insert id="insertUserOrgVersion">
+        insert into public.t_user_org_version(uo_id, is_primary, employment_type, start_time, end_time, remark)
+        values (#{uoId}, #{isPrimary,jdbcType=BOOLEAN}, #{employmentType,jdbcType=SMALLINT},
+                #{startTime,jdbcType=TIMESTAMP}, #{endTime,jdbcType=TIMESTAMP},
+                #{remark,jdbcType=VARCHAR})
+    </insert>
 
-    <!-- 主职转移的前半步：先把该人其它在任主职降为兼职，再把本条置为主职（同一事务内） -->
-    <update id="clearOtherPrimary">
-        update public.t_user_org
-        set is_primary = false
-        where user_id = #{user_id}
-          and id &lt;&gt; #{uo_id}
-          and is_primary
-          and end_time is null
-    </update>
+    <!-- 主职转移的前半步：给该人其它在任主职各追加一条 is_primary=false 的新版本（同一事务内） -->
+    <insert id="clearOtherPrimary">
+        insert into public.t_user_org_version(uo_id, is_primary, employment_type, start_time, end_time, remark)
+        select uo.id, false, uo.employment_type, uo.start_time, uo.end_time, uo.remark
+        from public.v_user_org_current uo
+        where uo.user_id = #{user_id}
+          and uo.id &lt;&gt; #{uo_id}
+          and uo.is_primary
+          and uo.end_time is null
+    </insert>
 
     <!--
         新增人员 ①：建账号。pwd 由服务层过 PwdUtil.encrypt 后传进来（库里禁止明文）；
@@ -549,14 +546,12 @@
     </update>
 
     <!--
-        新增人员 ②：建任职。id 必须显式给（user_id|org_code）：该列默认值已是 gen_random_uuid()，
-        不写就会拿到随机串，全库「id = user|org」的不变量当场破掉，合并/调岗的 id 重算也会对不上。
-        新建的一律是在任（end_time 不传 = null）。
+        新增人员 ②：建任职身份（id 必须显式给 user_id|org_code；属性在 insertUserOrgInitial 里落版本表）。
+        新建的一律是在任：首版 end_time 传 null。
     -->
     <insert id="insertUserOrg">
-        insert into public.t_user_org(id, user_id, org_code, is_primary, employment_type, start_time, remark)
-        values (#{uoId}, #{userId}, #{orgCode}, #{isPrimary,jdbcType=BOOLEAN},
-                #{employmentType,jdbcType=SMALLINT}, #{startTime,jdbcType=TIMESTAMP}, #{remark})
+        insert into public.t_user_org(id, user_id, org_code)
+        values (#{uoId}, #{userId}, #{orgCode})
     </insert>
 
 </mapper>
