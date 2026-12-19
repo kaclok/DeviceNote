@@ -92,7 +92,7 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 | `user_status` | smallint | CHECK IN (1,2,3), 默认 1 | 1正常 2禁用 3锁定 |
 | `pwd_update_time` | timestamp | | 密码修改时间 |
 | `last_login_time` | timestamp | | 最后登录时间 |
-| `create_by` / `update_by` | varchar(30) | | **存 `t_user_org.id`**，不是 user_id —— 因为创建人可能调岗，只存 user_id 会丢失"当时在哪个部门" |
+| `create_by` / `update_by` | bigint | FK→`t_user_org_version(ver_id)`，ON DELETE RESTRICT | **存创建人 / 最近更新人当时任职的版本ID**（不是 user_id，也不是 `t_user_org.id`）：按请求 `operator` 工号解析其当前在任任职的 `ver_id`（优先在任主职）；之后操作人调岗/离任产生新版本，仍能定位到当时那一段任职版本；未传操作人或查不到则 NULL（更新时保留原值） |
 | `create_time` / `update_time` | timestamp | 默认 CURRENT_TIMESTAMP | `update_time` 由触发器自动刷新 |
 | `remark` | varchar(500) | | |
 
@@ -118,7 +118,7 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 | `uo_id` | varchar(50) | FK→`t_user_org(id)`，ON DELETE RESTRICT | 所属任职身份 |
 | `version_no` | integer | UNIQUE(`uo_id`, `version_no`) | 同任职内版本号 1,2,3... |
 | `is_primary` | boolean | 默认 true | 该版本的主职标记 |
-| `employment_type` | smallint | CHECK 1~4 | 1正式 2兼职 3借调 4临时 |
+| `employment_type` | smallint | CHECK 1~5 | 1正式 2兼职 3借调 4临时 5离职（脚本 36；离职时后端自动补 `end_time` 且不保留主职） |
 | `start_time` / `end_time` | timestamp | `end_time IS NULL` = 在任 | 任职起止（也进版本：改起止不会改写历史时刻的在任判断） |
 | `remark` | varchar(500) | | 任职备注 |
 | `valid_from` / `valid_to` | timestamptz | `[valid_from, valid_to)`；当前版本 `valid_to='infinity'` | 版本有效区间 |
@@ -151,7 +151,7 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 
 > 目的：组织改名 / 调上级 / 改类型 / 停用撤销之后，**之前提交的审批单**仍显示提交那一刻的名称与路径。
 > 2026-12-17 二次改造为 **B 方案**：`t_org` 只留身份 + 当前版本指针（3.1），org 信息全在 `t_org_version`；读当前态走视图 `v_org_current`。
-> 脚本：`18`（建版本表/函数/回填，初版 A）→ `19`（切到 B：搬字段/约束、改触发器与函数、建视图）→ `21`（sort_no 进版本表、指针 `cur_ver_id` 改版本号）→ `22`（版本号列定名 `ver_no`）→ `23`（再定名 `version_no`，与版本表同名）→ `27`（全称/备注进版本）→ `28`（备注改为版本层存储、原地修改不升版本）→ `29`（删除 `t_org` 的 `create_time / update_time`）→ `30`（版本备注统一格式「修改内容：旧值 -> 新值」，级联函数按实际全称变化生成备注）→ `31`（新增用户当前主职视图 `v_cur_user_org`，清理废弃函数 `fn_auto_refresh_update_time` / `org_full_name_from_company`）→ `32`（初版历史快照函数 `org_current_at(timestamptz)`）→ `33`（改名为 `v_org_history(timestamptz)` 参数空=当前；`v_cur_user_org` 更名为函数 `v_user_org_org(timestamptz)` 查某时刻组织架构+各部门在任人员清单；移除旧对象）→ `34`（`v_user_org_org` 更名为 `v_user_org_history`）→ `35`（人员任职版本化：`t_user_org` 拆出 `t_user_org_version` + 触发器、建视图 `v_user_org_current`、`v_user_org_history` 改按版本区间命中）。原设计稿 `t_org_version_detail`（整树快照）废弃。
+> 脚本：`18`（建版本表/函数/回填，初版 A）→ `19`（切到 B：搬字段/约束、改触发器与函数、建视图）→ `21`（sort_no 进版本表、指针 `cur_ver_id` 改版本号）→ `22`（版本号列定名 `ver_no`）→ `23`（再定名 `version_no`，与版本表同名）→ `27`（全称/备注进版本）→ `28`（备注改为版本层存储、原地修改不升版本）→ `29`（删除 `t_org` 的 `create_time / update_time`）→ `30`（版本备注统一格式「修改内容：旧值 -> 新值」，级联函数按实际全称变化生成备注）→ `31`（新增用户当前主职视图 `v_cur_user_org`，清理废弃函数 `fn_auto_refresh_update_time` / `org_full_name_from_company`）→ `32`（初版历史快照函数 `org_current_at(timestamptz)`）→ `33`（改名为 `v_org_history(timestamptz)` 参数空=当前；`v_cur_user_org` 更名为函数 `v_user_org_org(timestamptz)` 查某时刻组织架构+各部门在任人员清单；移除旧对象）→ `34`（`v_user_org_org` 更名为 `v_user_org_history`）→ `35`（人员任职版本化：`t_user_org` 拆出 `t_user_org_version` + 触发器、建视图 `v_user_org_current`、`v_user_org_history` 改按版本区间命中）→ `36`（`employment_type` 新增 5=离职）→ `37`（补齐表 / 字段 / 视图列注释）→ `38`（`t_user.create_by / update_by` 改为 bigint 外键关联 `t_user_org_version.ver_id`，记录操作人当时任职版本）。原设计稿 `t_org_version_detail`（整树快照）废弃。
 
 **t_org_version 字段**
 
@@ -295,7 +295,7 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 | 孤立用户 / 主组织异常 / 悬空引用 | 0 / **1（存量）** / 0 | 工号 `033922` 郭一鸣 3 条任职全非主职；新写入已被 `trg_user_need_primary_org` 拦住，存量需人工指定主职（见 9.2） |
 | 密码 | 2921 条全部 BCrypt `$2a$10$` | |
 | `mobile` | 2921 条全为 8 位数字（如 `19811128`） | ⚠️ **是生日不是手机号**，种子数据特征 |
-| `create_by` / `update_by` | 全空 | |
+| `create_by` / `update_by` | 全空 | 种子数据未传操作人；脚本 38 改为 bigint + FK→`t_user_org_version(ver_id)` |
 | 建表时间 | 全部 `2026-11-28 10:28:48` | 一次性导入 |
 
 ---

@@ -324,6 +324,16 @@
           and end_time is null
     </select>
 
+    <!-- 操作人当前任职版本ID：优先在任主职，其次最近开始的在任任职；无在任任职返回 null -->
+    <select id="queryCurrentPostVersionId" resultType="java.lang.Long">
+        select ver_id
+        from public.v_user_org_current
+        where user_id = #{user_id}
+          and end_time is null
+        order by is_primary desc, start_time desc, ver_id desc
+        limit 1
+    </select>
+
     <!-- 账号是否存在：新增人员时用来决定「建账号」还是「沿用原账号」 -->
     <select id="queryUser" resultMap="userMap">
         select user_id,
@@ -524,24 +534,27 @@
 
     <!--
         新增人员 ①：建账号。pwd 由服务层过 PwdUtil.encrypt 后传进来（库里禁止明文）；
+        create_by 存创建人当时任职版本ID（t_user_org_version.ver_id），未传操作人为 null；
         update_time 交给 trg_auto_refresh_time，这里不写。
     -->
     <insert id="insertUser">
-        insert into public.t_user(user_id, pwd, user_name, mobile, user_status, remark)
-        values (#{userId}, #{pwd}, #{userName}, #{mobile}, #{userStatus}, #{remark})
+        insert into public.t_user(user_id, pwd, user_name, mobile, user_status, remark, create_by)
+        values (#{userId}, #{pwd}, #{userName}, #{mobile}, #{userStatus}, #{remark},
+                #{createBy,jdbcType=BIGINT})
     </insert>
 
     <!--
-        人员资料（t_user 主数据）：姓名 / 出生日期 / 账号状态 / 备注。
-        只动这四列 —— 口令有独立的重置流程，工号是主键不可改；
-        update_time 交给 trg_auto_refresh_time，这里不写。
+        人员资料（t_user 主数据）：姓名 / 出生日期 / 账号状态 / 备注 / 最近更新人版本ID。
+        只动这些列 —— 口令有独立的重置流程，工号是主键不可改；
+        update_by 未传操作人时保持原值（coalesce），不把已有更新人抹掉；update_time 交给 trg_auto_refresh_time。
     -->
     <update id="updateUser">
         update public.t_user
         set user_name   = #{userName},
             mobile      = #{mobile,jdbcType=VARCHAR},
             user_status = #{userStatus,jdbcType=SMALLINT},
-            remark      = #{remark,jdbcType=VARCHAR}
+            remark      = #{remark,jdbcType=VARCHAR},
+            update_by   = coalesce(#{updateBy,jdbcType=BIGINT}, update_by)
         where user_id = #{userId}
     </update>
 

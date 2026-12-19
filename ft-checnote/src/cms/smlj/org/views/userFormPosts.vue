@@ -1,6 +1,6 @@
 <script setup lang="js">
 import gd from "../data/gd.json"
-import {fmtTime} from "../system/Dict.js"
+import {fmtTime, leaveEndIso} from "../system/Dict.js"
 import {OrgStore} from "../system/OrgStore.js"
 
 defineOptions({name: 'userFormPosts'})
@@ -56,6 +56,13 @@ function onlyActivePrimary(row) {
 
 const primaryLocked = row => !!row.endTime || (!!row.isPrimary && onlyActivePrimary(row))
 
+// 任职类型切到「离职」：结束时间自动填当前时刻（已填则保留），主职一并取消并解除结束时间锁定
+function onEmploymentTypeChange(row) {
+    if (row.employmentType !== gd.defaults.leaveEmploymentType) return
+    if (!row.endTime) row.endTime = leaveEndIso(row.startTime)
+    if (row.isPrimary) row.isPrimary = false
+}
+
 // 去掉组织编码后，各公司同名的部门（都叫「公司领导」）只能靠上级区分：
 // orgFullName 的倒数第二段就是直属上级，取来做灰色前缀，全路径仍在 tooltip 里
 function orgParent(row) {
@@ -105,7 +112,8 @@ function primaryTip(row) {
             </el-table-column>
             <el-table-column label="任职类型" width="110" align="center">
                 <template #default="{row}">
-                    <el-select v-model="row.employmentType" size="small" style="width:92px">
+                    <el-select v-model="row.employmentType" size="small" style="width:92px"
+                               @change="onEmploymentTypeChange(row)">
                         <el-option v-for="t in gd.employmentTypes" :key="t.id" :label="t.desc" :value="t.id"/>
                     </el-select>
                 </template>

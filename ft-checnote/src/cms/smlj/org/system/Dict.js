@@ -21,6 +21,25 @@ function fmtTime(v) {
     return String(v).replace('T', ' ').slice(0, 16)
 }
 
+// 本地时间 → 与后端 / 日期选择器同一形态的串；不能用 toISOString()（那是 UTC，会差 8 小时）
+function nowIso(d = new Date()) {
+    const p = n => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
+/**
+ * 选「离职」时结束时间的自动填充值：当前本地时间；
+ * 若开始时间不早于当前时间（或开始时间在未来），取开始时间 + 1 分钟，保证 end_time > start_time。
+ */
+function leaveEndIso(startIso) {
+    const now = nowIso()
+    const s = startIso ? String(startIso).replace(' ', 'T').slice(0, 19) : ''
+    if (!s || now > s) return now
+    const d = new Date(s)
+    if (Number.isNaN(d.getTime())) return now
+    return nowIso(new Date(d.getTime() + 60000))
+}
+
 /**
  * 文案模板：把 {k} 换成 vars[k]。
  * 带变量的提示语统一写在 gd.json 的 msg.* 里（如「序号必须是 001~999 的三位数字」），
@@ -36,5 +55,7 @@ export {
     orgTypeMeta,
     orgStatusMeta,
     fmtTime,
+    nowIso,
+    leaveEndIso,
     tpl,
 }

@@ -77,6 +77,12 @@ public interface OrgDao {
     int countOtherActivePrimary(@Param("user_id") String userId,
                                 @Param("uo_id") String uoId);
 
+    /**
+     * 某工号当前任职的版本ID（t_user_org_version.ver_id）：优先取在任主职，没有则取最近开始的在任任职；
+     * 无在任任职返回 null。用于把操作人记录成 t_user.create_by / update_by。
+     */
+    Long queryCurrentPostVersionId(@Param("user_id") String userId);
+
     TOrg queryOrg(@Param("org_code") String orgCode);
 
     /** 全量组织（默认排除已撤销），供前端一次建树 */

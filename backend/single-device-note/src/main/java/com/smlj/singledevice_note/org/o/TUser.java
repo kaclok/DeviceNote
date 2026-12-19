@@ -27,9 +27,10 @@ public class TUser {
     private LocalDateTime pwdUpdateTime;
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ss")
     private LocalDateTime lastLoginTime;
-    /** 存 t_user_org.id（创建时所在部门），不是 user_id */
-    private String createBy;
-    private String updateBy;
+    /** 创建人当时任职的版本ID（t_user_org_version.ver_id，优先在任主职；不是 user_id，也不是 t_user_org.id） */
+    private Long createBy;
+    /** 最近更新人当时任职的版本ID（t_user_org_version.ver_id，优先在任主职） */
+    private Long updateBy;
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ss")
     private LocalDateTime createTime;
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ss")

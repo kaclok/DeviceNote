@@ -12,7 +12,8 @@
     {"id": 1, "desc": "正式"},
     {"id": 2, "desc": "兼职"},
     {"id": 3, "desc": "借调"},
-    {"id": 4, "desc": "临时"}
+    {"id": 4, "desc": "临时"},
+    {"id": 5, "desc": "离职"}
   ],
   "userStatus": [
     {"id": 1, "desc": "正常", "tag": "success"},
@@ -44,6 +45,7 @@
     "sortNo": 1,
     "userStatus": 1,
     "employmentType": 1,
+    "leaveEmploymentType": 5,
     "postPageSize": 10,
     "postPageSizes": [10, 20, 50]
   },

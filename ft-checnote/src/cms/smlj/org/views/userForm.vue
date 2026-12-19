@@ -3,7 +3,7 @@ import {nextTick, provide} from "vue"
 import {OrgStore} from "../system/OrgStore.js"
 import {SysX} from "../system/SysX.js"
 import gd from "../data/gd.json"
-import {tpl} from "../system/Dict.js"
+import {tpl, nowIso} from "../system/Dict.js"
 import {Singleton} from "@/framework/services/Singleton.js"
 import {ElMessage, ElMessageBox} from "element-plus"
 import {notifyError} from "@/framework/services/net/NwCodeMap.js"
@@ -46,13 +46,6 @@ const userId = String(route.query.user || '').trim()
 const canAddPost = computed(() => !isAdd.value && !!userId)
 
 /* ================= 表单数据（唯一一份） ================= */
-
-// 本地时间 → 与后端 / 日期选择器同一形态的串；不能用 toISOString()（那是 UTC，会差 8 小时）
-function nowIso() {
-    const d = new Date()
-    const p = n => String(n).padStart(2, '0')
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
-}
 
 // t_user 的四项（账号主数据）
 const form = reactive({

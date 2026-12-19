@@ -1,6 +1,7 @@
 <script setup lang="js">
 import {nextTick} from "vue"
 import {OrgStore} from "../system/OrgStore.js"
+import {leaveEndIso} from "../system/Dict.js"
 import {SysX} from "../system/SysX.js"
 import gd from "../data/gd.json"
 import {Singleton} from "@/framework/services/Singleton.js"
@@ -162,6 +163,13 @@ function isDirty(row) {
         || (row.startTime || null) !== (b.startTime || null)
         || (row.endTime || null) !== (b.endTime || null)
         || !!row.isPrimary !== b.isPrimary
+}
+
+// 任职类型切到「离职」：结束时间自动填当前时刻（已填则保留），主职标记一并取消（离职后不再在任主职）
+function onEmploymentTypeChange(row) {
+    if (row.employmentType !== gd.defaults.leaveEmploymentType) return
+    if (!row.endTime) row.endTime = leaveEndIso(row.startTime)
+    if (row.isPrimary) row.isPrimary = false
 }
 
 // 主职开关的说明：状态不同说法不同，免得「为什么点不动 / 点了会怎样」要猜
@@ -361,7 +369,8 @@ onUnmounted(() => {
                     </el-table-column>
                     <el-table-column label="任职类型" width="100" align="center">
                         <template #default="{row}">
-                            <el-select v-model="row.employmentType" size="small" :disabled="isHistory" style="width:84px">
+                            <el-select v-model="row.employmentType" size="small" :disabled="isHistory" style="width:84px"
+                                       @change="onEmploymentTypeChange(row)">
                                 <el-option v-for="t in gd.employmentTypes" :key="t.id" :label="t.desc"
                                            :value="t.id"/>
                             </el-select>

@@ -49,9 +49,11 @@ public class OrgChangeService {
     private static final int STATUS_NORMAL = 1;
     private static final int STATUS_DISABLED = 2;
     private static final int STATUS_REVOKED = 3;
-    /** 任职类型：1 正式 2 兼职 3 借调 4 临时（与 t_user_org.employment_type 一一对应） */
+    /** 任职类型：1 正式 2 兼职 3 借调 4 临时 5 离职（与 t_user_org_version.employment_type 一一对应） */
     private static final int EMP_FORMAL = 1;
     private static final int EMP_TEMP = 4;
+    /** 离职：选中后自动补结束时间（end_time），且不再保留主职标记 */
+    private static final int EMP_LEAVE = 5;
     /** t_user.user_status：1 正常 2 禁用 3 锁定 */
     private static final int USER_NORMAL = 1;
     private static final int USER_LOCKED = 3;
@@ -409,12 +411,18 @@ public class OrgChangeService {
         if (cur == null) throw err("任职记录不存在：" + uoId);
 
         Integer type = req.getEmploymentType();
-        if (type == null || type < EMP_FORMAL || type > EMP_TEMP) {
-            throw err("任职类型只能是 1 正式 / 2 兼职 / 3 借调 / 4 临时");
+        if (type == null || type < EMP_FORMAL || type > EMP_LEAVE) {
+            throw err("任职类型只能是 1 正式 / 2 兼职 / 3 借调 / 4 临时 / 5 离职");
         }
+        boolean leave = type == EMP_LEAVE;
         LocalDateTime start = req.getStartTime();
         if (start == null) throw err("开始时间不能为空");
         LocalDateTime end = req.getEndTime();
+        // 离职：后端兜底自动填充结束时间（前端已填则沿用；未填按当前时刻，不晚于开始时间时取开始时间后 1 分钟）
+        if (leave && end == null) {
+            LocalDateTime now = LocalDateTime.now().withNano(0);
+            end = now.isAfter(start) ? now : start.plusMinutes(1);
+        }
         if (end != null && !end.isAfter(start)) throw err("结束时间必须晚于开始时间");
 
         // 备注的 null 语义与 end_time 相反：这里 null = 不改（老前端只提交四项，行为不变），空串 = 清空
@@ -422,9 +430,9 @@ public class OrgChangeService {
         String remark = remarkGiven && StringUtils.hasText(req.getRemark()) ? req.getRemark().trim() : null;
         if (remark != null && remark.length() > 200) throw err("任职备注不能超过 200 字");
 
-        // 前端没传主职就按库里的原值（老版本只提交三项，行为保持不变）
+        // 前端没传主职就按库里的原值（老版本只提交三项，行为保持不变）；离职记录不再保留主职
         boolean wasPrimary = Boolean.TRUE.equals(cur.getIsPrimary());
-        boolean primary = req.getIsPrimary() == null ? wasPrimary : req.getIsPrimary();
+        boolean primary = leave ? false : (req.getIsPrimary() == null ? wasPrimary : req.getIsPrimary());
 
         if (Objects.equals(cur.getEmploymentType(), type)
                 && sameTime(cur.getStartTime(), start)
@@ -439,7 +447,8 @@ public class OrgChangeService {
          * 正常流程是先把另一条任职设为主职（那条会把这条降为兼职），再来结束它。
          */
         boolean endsPrimaryPost = wasPrimary && cur.getEndTime() == null && end != null;
-        if (endsPrimaryPost && orgDao.countOtherActivePrimary(cur.getUserId(), uoId) == 0) {
+        // 离职允许直接结束主职（人已离岗）；普通任职调整仍要求先有另一条在任主职兜底
+        if (!leave && endsPrimaryPost && orgDao.countOtherActivePrimary(cur.getUserId(), uoId) == 0) {
             throw err("不能直接结束主职任职：该人将没有在任主职，请先把另一条在任任职设为主职");
         }
 
@@ -505,15 +514,22 @@ public class OrgChangeService {
         String userId = requireText(req.getUserId(), "工号不能为空");
         if (!userId.matches("\\d{6}")) throw err("工号必须是 6 位数字（与 HR 工号一致）");
         int type = req.getEmploymentType() == null ? EMP_FORMAL : req.getEmploymentType();
-        if (type < EMP_FORMAL || type > EMP_TEMP) {
-            throw err("任职类型只能是 1 正式 / 2 兼职 / 3 借调 / 4 临时");
+        if (type < EMP_FORMAL || type > EMP_LEAVE) {
+            throw err("任职类型只能是 1 正式 / 2 兼职 / 3 借调 / 4 临时 / 5 离职");
         }
+        boolean leave = type == EMP_LEAVE;
         // mobile 列是 HR 口径的 8 位生日（yyyyMMdd），不是手机号；填了就必须是这个形态
         String mobile = StringUtils.hasText(req.getMobile()) ? req.getMobile().trim() : null;
         if (mobile != null && !mobile.matches("\\d{8}")) {
             throw err("出生日期应为 8 位数字（yyyyMMdd），留空则不填");
         }
         LocalDateTime start = req.getStartTime() == null ? LocalDateTime.now() : req.getStartTime();
+        // 离职：后端自动补结束时间；离职记录不设主职
+        LocalDateTime end = null;
+        if (leave) {
+            LocalDateTime now = LocalDateTime.now().withNano(0);
+            end = now.isAfter(start) ? now : start.plusMinutes(1);
+        }
 
         // ① 同一组织下只能有一条任职：id 就是主键，撞了直接给「用户已存在」
         String uoId = userId + "|" + orgCode;
@@ -524,6 +540,9 @@ public class OrgChangeService {
                     : "用户已存在：该工号在此组织下有一条已离任的历史任职（"
                     + exists.getEndTime().toLocalDate() + "），不能重复添加");
         }
+
+        // 操作人当前任职版本ID：记录在新建账号的 create_by（创建人之后调岗/离任仍指向当时版本）
+        Long createByVerId = resolveOperatorPostVersion(req.getOperator());
 
         // ② 账号：没有才建，有就沿用（不覆盖姓名 / 生日 / 状态 / 备注，也不重置口令）
         TUser user = orgDao.queryUser(userId);
@@ -544,14 +563,15 @@ public class OrgChangeService {
             user.setUserStatus(status);
             user.setPwd(PwdUtil.encrypt(INIT_PWD));
             user.setRemark(userRemark);
+            user.setCreateBy(createByVerId);
             orgDao.insertUser(user);
             userCreated = true;
         }
 
-        // ③ 主职：没显式指定时按「他还没有主职」推断，避免悄悄把别人已有的主职降掉
+        // ③ 主职：没显式指定时按「他还没有主职」推断，避免悄悄把别人已有的主职降掉；离职记录固定非主职
         boolean hasOtherPrimary = orgDao.countOtherActivePrimary(userId, uoId) > 0;
-        boolean primary = req.getIsPrimary() == null ? !hasOtherPrimary : req.getIsPrimary();
-        if (!primary && !hasOtherPrimary) {
+        boolean primary = leave ? false : (req.getIsPrimary() == null ? !hasOtherPrimary : req.getIsPrimary());
+        if (!leave && !primary && !hasOtherPrimary) {
             // 有在任任职却一条主职都没有，是这套模型不允许的状态
             throw err("该人还没有主职任职，本次任职必须设为主职");
         }
@@ -565,6 +585,7 @@ public class OrgChangeService {
         post.setIsPrimary(primary);
         post.setEmploymentType(type);
         post.setStartTime(start);
+        post.setEndTime(end);
         post.setRemark(StringUtils.hasText(req.getRemark()) ? req.getRemark().trim() : null);
         // 身份表 + 首版（版本表）：首版 valid_from 取任职开始时间，属性变更都往后追加版本
         orgDao.insertUserOrg(post);
@@ -631,6 +652,8 @@ public class OrgChangeService {
         upd.setMobile(mobile);
         upd.setUserStatus(status);
         upd.setRemark(remark);
+        // 操作人当前任职版本ID：记录为最近更新人（之后调岗/离任仍指向当时版本；未传操作人则保留原值）
+        upd.setUpdateBy(resolveOperatorPostVersion(req.getOperator()));
         orgDao.updateUser(upd);
         log.info("人员资料更新 user={} name={} status={} operator={}", userId, name, status, req.getOperator());
 
@@ -641,6 +664,15 @@ public class OrgChangeService {
         m.put("userStatus", status);
         m.put("remark", remark);
         return m;
+    }
+
+    /**
+     * 把操作人工号解析成其当前任职版本ID（t_user_org_version.ver_id）：
+     * 优先在任主职，其次最近开始的在任任职；未传或查不到返回 null。
+     */
+    private Long resolveOperatorPostVersion(String operator) {
+        if (!StringUtils.hasText(operator)) return null;
+        return orgDao.queryCurrentPostVersionId(operator.trim());
     }
 
     private TOrg mustGet(String code) {

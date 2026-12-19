@@ -22,6 +22,6 @@ public class OrgUserProfileReq {
     private Integer userStatus;
     /** 备注，留空 = 清空 */
     private String remark;
-    /** 操作人（工号），只用于日志 */
+    /** 操作人（工号）：解析其当前任职版本ID 记到 t_user.update_by，同时写日志 */
     private String operator;
 }

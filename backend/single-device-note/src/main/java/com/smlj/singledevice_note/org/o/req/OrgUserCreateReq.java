@@ -35,6 +35,6 @@ public class OrgUserCreateReq {
     private Boolean isPrimary;
     /** 任职备注，选填 */
     private String remark;
-    /** 操作人（工号），只用于日志 */
+    /** 操作人（工号）：解析其当前任职版本ID 记到 t_user.create_by，同时写日志 */
     private String operator;
 }
