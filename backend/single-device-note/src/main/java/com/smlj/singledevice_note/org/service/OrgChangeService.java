@@ -415,13 +415,24 @@ public class OrgChangeService {
             throw err("任职类型只能是 1 正式 / 2 兼职 / 3 借调 / 4 临时 / 5 离职");
         }
         boolean leave = type == EMP_LEAVE;
+        boolean wasLeave = Objects.equals(cur.getEmploymentType(), EMP_LEAVE);
+        boolean backFromLeave = !leave && wasLeave;
         LocalDateTime start = req.getStartTime();
-        if (start == null) throw err("开始时间不能为空");
+        // 复职（离职改回其他类型）：开始时间后端统一重置为当前时刻，表示这段任职从现在重新开始
+        if (backFromLeave) {
+            start = LocalDateTime.now().withNano(0);
+        } else if (start == null) {
+            throw err("开始时间不能为空");
+        }
         LocalDateTime end = req.getEndTime();
         // 离职：后端兜底自动填充结束时间（前端已填则沿用；未填按当前时刻，不晚于开始时间时取开始时间后 1 分钟）
         if (leave && end == null) {
             LocalDateTime now = LocalDateTime.now().withNano(0);
             end = now.isAfter(start) ? now : start.plusMinutes(1);
+        }
+        // 复职：结束时间后端强制置空（恢复在任），不采用前端传来的旧结束时间
+        if (backFromLeave) {
+            end = null;
         }
         if (end != null && !end.isAfter(start)) throw err("结束时间必须晚于开始时间");
 

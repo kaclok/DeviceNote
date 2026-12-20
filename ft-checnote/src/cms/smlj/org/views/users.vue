@@ -1,7 +1,7 @@
 <script setup lang="js">
 import {nextTick} from "vue"
 import {OrgStore} from "../system/OrgStore.js"
-import {leaveEndIso} from "../system/Dict.js"
+import {leaveEndIso, nowIso} from "../system/Dict.js"
 import {SysX} from "../system/SysX.js"
 import gd from "../data/gd.json"
 import {Singleton} from "@/framework/services/Singleton.js"
@@ -165,11 +165,26 @@ function isDirty(row) {
         || !!row.isPrimary !== b.isPrimary
 }
 
-// 任职类型切到「离职」：结束时间自动填当前时刻（已填则保留），主职标记一并取消（离职后不再在任主职）
+// 下拉展开时记下改前类型：el-select 的 change 只给新值，需要据此判断「是否从离职切回来」
+function onEmploymentTypeOpen(row, open) {
+    if (open) row.prevEmploymentType = row.employmentType
+}
+
+// 任职类型切换：
+//   切到「离职」→ 结束时间自动填当前时刻（已填则保留），主职标记一并取消；
+//   从「离职」改回其他状态（复职）→ 结束时间置空，开始时间重置为当前时刻，版本由后端保存时新增。
 function onEmploymentTypeChange(row) {
-    if (row.employmentType !== gd.defaults.leaveEmploymentType) return
-    if (!row.endTime) row.endTime = leaveEndIso(row.startTime)
-    if (row.isPrimary) row.isPrimary = false
+    const prev = row.prevEmploymentType
+    row.prevEmploymentType = row.employmentType
+    if (row.employmentType === gd.defaults.leaveEmploymentType) {
+        if (!row.endTime) row.endTime = leaveEndIso(row.startTime)
+        if (row.isPrimary) row.isPrimary = false
+        return
+    }
+    if (prev === gd.defaults.leaveEmploymentType) {
+        row.endTime = null
+        row.startTime = nowIso()
+    }
 }
 
 // 主职开关的说明：状态不同说法不同，免得「为什么点不动 / 点了会怎样」要猜
@@ -370,6 +385,7 @@ onUnmounted(() => {
                     <el-table-column label="任职类型" width="100" align="center">
                         <template #default="{row}">
                             <el-select v-model="row.employmentType" size="small" :disabled="isHistory" style="width:84px"
+                                       @visible-change="open => onEmploymentTypeOpen(row, open)"
                                        @change="onEmploymentTypeChange(row)">
                                 <el-option v-for="t in gd.employmentTypes" :key="t.id" :label="t.desc"
                                            :value="t.id"/>

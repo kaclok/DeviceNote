@@ -1,6 +1,6 @@
 <script setup lang="js">
 import gd from "../data/gd.json"
-import {fmtTime, leaveEndIso} from "../system/Dict.js"
+import {fmtTime, leaveEndIso, nowIso} from "../system/Dict.js"
 import {OrgStore} from "../system/OrgStore.js"
 
 defineOptions({name: 'userFormPosts'})
@@ -56,11 +56,26 @@ function onlyActivePrimary(row) {
 
 const primaryLocked = row => !!row.endTime || (!!row.isPrimary && onlyActivePrimary(row))
 
-// 任职类型切到「离职」：结束时间自动填当前时刻（已填则保留），主职一并取消并解除结束时间锁定
+// 下拉展开时记下改前类型：el-select 的 change 只给新值，需要据此判断「是否从离职切回来」
+function onEmploymentTypeOpen(row, open) {
+    if (open) row.prevEmploymentType = row.employmentType
+}
+
+// 任职类型切换：
+//   切到「离职」→ 结束时间自动填当前时刻（已填则保留），主职一并取消并解除时间锁定；
+//   从「离职」改回其他状态（复职）→ 结束时间置空，开始时间重置为当前时刻，版本由后端保存时新增。
 function onEmploymentTypeChange(row) {
-    if (row.employmentType !== gd.defaults.leaveEmploymentType) return
-    if (!row.endTime) row.endTime = leaveEndIso(row.startTime)
-    if (row.isPrimary) row.isPrimary = false
+    const prev = row.prevEmploymentType
+    row.prevEmploymentType = row.employmentType
+    if (row.employmentType === gd.defaults.leaveEmploymentType) {
+        if (!row.endTime) row.endTime = leaveEndIso(row.startTime)
+        if (row.isPrimary) row.isPrimary = false
+        return
+    }
+    if (prev === gd.defaults.leaveEmploymentType) {
+        row.endTime = null
+        row.startTime = nowIso()
+    }
 }
 
 // 去掉组织编码后，各公司同名的部门（都叫「公司领导」）只能靠上级区分：
@@ -113,6 +128,7 @@ function primaryTip(row) {
             <el-table-column label="任职类型" width="110" align="center">
                 <template #default="{row}">
                     <el-select v-model="row.employmentType" size="small" style="width:92px"
+                               @visible-change="open => onEmploymentTypeOpen(row, open)"
                                @change="onEmploymentTypeChange(row)">
                         <el-option v-for="t in gd.employmentTypes" :key="t.id" :label="t.desc" :value="t.id"/>
                     </el-select>

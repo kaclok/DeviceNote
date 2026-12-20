@@ -118,7 +118,7 @@ t_org ──parent_org_code──▶ t_org          (自引用，根节点 paren
 | `uo_id` | varchar(50) | FK→`t_user_org(id)`，ON DELETE RESTRICT | 所属任职身份 |
 | `version_no` | integer | UNIQUE(`uo_id`, `version_no`) | 同任职内版本号 1,2,3... |
 | `is_primary` | boolean | 默认 true | 该版本的主职标记 |
-| `employment_type` | smallint | CHECK 1~5 | 1正式 2兼职 3借调 4临时 5离职（脚本 36；离职时后端自动补 `end_time` 且不保留主职） |
+| `employment_type` | smallint | CHECK 1~5 | 1正式 2兼职 3借调 4临时 5离职（脚本 36；离职时后端自动补 `end_time` 且不保留主职；从离职改为其他类型（复职）时前后端清空 `end_time`、`start_time` 重置为当前时刻并新增版本） |
 | `start_time` / `end_time` | timestamp | `end_time IS NULL` = 在任 | 任职起止（也进版本：改起止不会改写历史时刻的在任判断） |
 | `remark` | varchar(500) | | 任职备注 |
 | `valid_from` / `valid_to` | timestamptz | `[valid_from, valid_to)`；当前版本 `valid_to='infinity'` | 版本有效区间 |
