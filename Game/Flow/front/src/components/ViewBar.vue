@@ -2,7 +2,7 @@
 import { computed, unref } from 'vue'
 import { useVueFlow } from '@vue-flow/core'
 import AppIcon from './AppIcon.vue'
-import { state, toggleSetting, startTest, stopTest } from '@/store/designer'
+import { state, toggleSetting } from '@/store/designer'
 import { FLOW_ID } from '@/utils/flow'
 
 const flow = useVueFlow(FLOW_ID)
@@ -44,7 +44,7 @@ function fit() {
       </button>
     </el-tooltip>
     <el-tooltip
-      :content="state.settings.snap ? '网格吸附：已开启（10px）' : '网格吸附：已关闭'"
+      :content="state.settings.snap ? '网格吸附：已开启（拖动吸附 10px 网格）' : '网格吸附：已关闭（自由拖动）'"
       placement="bottom"
       :show-after="320"
     >
@@ -97,25 +97,5 @@ function fit() {
         <AppIcon name="fit" :size="17" />
       </button>
     </el-tooltip>
-
-    <span class="vb-divider"></span>
-
-    <div class="vb-test">
-      <span class="vb-test-label">测试</span>
-      <button class="vb-play" :class="{ running: state.test.active }" type="button" @click="startTest">
-        <AppIcon name="play" :size="13" />
-        {{ state.test.active ? '重新测试' : '开始测试' }}
-      </button>
-      <button v-if="state.test.active" class="vb-stop" type="button" @click="stopTest">
-        <AppIcon name="stop" :size="11" /> 结束
-      </button>
-    </div>
-
-    <div class="vb-hint">
-      <span><kbd>拖拽</kbd> 平移</span>
-      <span><kbd>滚轮</kbd> 缩放</span>
-      <span><kbd>Shift</kbd> 框选</span>
-      <span><kbd>Delete</kbd> 删除</span>
-    </div>
   </div>
 </template>

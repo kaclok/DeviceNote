@@ -1,45 +1,40 @@
 import { MarkerType } from '@vue-flow/core'
+import rawConfig from '@/data/workflow_config.json'
 
 export const FLOW_ID = 'oa-flow-designer'
+export const WORKFLOW_CONFIG = rawConfig
 
-/** 节点类型元数据：尺寸、文案折行宽度、说明 */
-export const KIND_META = {
-  start: { label: '开始', w: 72, h: 72, perLine: 3, desc: '流程入口' },
-  end: { label: '结束', w: 72, h: 72, perLine: 3, desc: '流程出口' },
-  task: { label: '人工节点', w: 144, h: 56, perLine: 10, desc: '人工办理环节' },
-  condition: { label: '条件路由', w: 116, h: 92, perLine: 6, desc: '按条件分支' },
-  auto: { label: '自动节点', w: 144, h: 60, perLine: 9, desc: '系统自动执行' },
-  annotation: { label: '文字标注', w: 136, h: 44, perLine: 8, desc: '说明性注释' },
-}
+/** 节点类型字典（来自 src/data/workflow_config.json 的 workflow_nodetype 表） */
+export const NODE_TYPE_ROWS = [...(rawConfig?.tables?.workflow_nodetype?.rows || [])].sort(
+  (a, b) => (a.sort_order || 0) - (b.sort_order || 0),
+)
 
-export const KINDS = Object.keys(KIND_META)
+export const KIND_META = Object.fromEntries(
+  NODE_TYPE_ROWS.filter((r) => r && r.type_key).map((r) => [
+    r.type_key,
+    {
+      code: r.node_type,
+      label: r.type_name,
+      shape: r.shape_key || 'roundRect',
+      w: Number(r.width) || 144,
+      h: Number(r.height) || 60,
+      perLine: Number(r.per_line) || 8,
+      desc: r.description || '',
+      color: r.color || '#4f8ef7',
+    },
+  ]),
+)
 
-/** 工具栏「节点」分组的展示顺序 */
-export const NODE_TOOL_ORDER = ['start', 'task', 'condition', 'auto', 'end']
-
-export const KIND_COLORS = {
-  start: '#34c38f',
-  end: '#0ea5a4',
-  task: '#4f8ef7',
-  condition: '#f0a020',
-  auto: '#8b6ff2',
-  annotation: '#e8c15a',
-}
-
-export const ALIGN_MIN = {
-  left: 2,
-  hcenter: 2,
-  right: 2,
-  top: 2,
-  vcenter: 2,
-  bottom: 2,
-  hdist: 3,
-  vdist: 3,
-}
+export const KINDS = NODE_TYPE_ROWS.map((r) => r.type_key).filter((k) => KIND_META[k])
+export const NODE_TOOL_ORDER = KINDS
+export const DEFAULT_KIND = KIND_META.approve ? 'approve' : KINDS[0] || 'approve'
+export const KIND_COLORS = Object.fromEntries(KINDS.map((k) => [k, KIND_META[k].color]))
 
 export const EDGE_COLOR = '#94a3b8'
 export const EDGE_ACTIVE_COLOR = '#2f7df6'
+export const EDGE_COND_COLOR = '#d9932f'
 export const EDGE_PATH_OPTIONS = { borderRadius: 8, offset: 22 }
+export const EDGE_TYPE = 'flow'
 
 let seq = 0
 export function genId(prefix = 'n') {
@@ -47,9 +42,21 @@ export function genId(prefix = 'n') {
   return `${prefix}_${Date.now().toString(36)}${seq.toString(36)}${Math.random().toString(36).slice(2, 5)}`
 }
 
+/** 规范化操作者列表（兼容旧数据里的单个 handler 字符串） */
+export function normalizeHandlers(raw) {
+  const list = []
+  const push = (v) => {
+    const s = typeof v === 'string' ? v.trim() : ''
+    if (s) list.push(s)
+  }
+  if (Array.isArray(raw)) raw.forEach(push)
+  else push(raw)
+  return Array.from(new Set(list)).slice(0, 20)
+}
+
 /** 创建 Vue Flow 节点（position 为左上角，center 为中心点） */
 export function createNode(kind, center, data = {}) {
-  const validKind = KIND_META[kind] ? kind : 'task'
+  const validKind = KIND_META[kind] ? kind : DEFAULT_KIND
   const meta = KIND_META[validKind]
   return {
     id: genId('n'),
@@ -59,7 +66,7 @@ export function createNode(kind, center, data = {}) {
       y: Math.round((center?.y ?? 0) - meta.h / 2),
     },
     selected: false,
-    data: { kind: validKind, label: meta.label, handler: '', desc: '', ...data },
+    data: { kind: validKind, label: meta.label, handlers: [], ...data },
   }
 }
 
@@ -67,12 +74,12 @@ export function edgeMarker(color = EDGE_COLOR) {
   return { type: MarkerType.ArrowClosed, width: 16, height: 16, color }
 }
 
-/** 创建 Vue Flow 边（默认正交折线 smoothstep） */
+/** 创建 Vue Flow 边（自定义正交折线，选中后可拖拽改道） */
 export function createEdge(source, target, sourceHandle = 'right', targetHandle = 'left', extra = {}) {
   const { data, ...rest } = extra
   return {
     id: genId('e'),
-    type: 'smoothstep',
+    type: EDGE_TYPE,
     source,
     target,
     sourceHandle: sourceHandle || 'right',
@@ -81,22 +88,30 @@ export function createEdge(source, target, sourceHandle = 'right', targetHandle 
     interactionWidth: 18,
     selected: false,
     markerEnd: edgeMarker(),
-    label: '',
-    labelShowBg: true,
-    labelBgPadding: [6, 3],
-    labelBgBorderRadius: 4,
-    labelBgStyle: { fill: '#ffffff', fillOpacity: 0.92 },
-    labelStyle: { fill: '#475569', fontSize: '11px', fontWeight: 600 },
     class: 'flow-edge',
-    data: { condition: '', ...(data || {}) },
+    data: { name: '', condition: '', isReject: false, generateNo: false, waypoints: [], ...(data || {}) },
     ...rest,
   }
 }
 
-/* ---------------------------- 导入 / 反序列化 ---------------------------- */
+/** 规范化改道拐点（画布坐标数组） */
+export function normalizeWaypoints(raw, limit = 24) {
+  const list = Array.isArray(raw) ? raw : []
+  const out = []
+  for (const p of list) {
+    if (out.length >= limit) break
+    const x = Number(p?.x)
+    const y = Number(p?.y)
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue
+    out.push({ x: round2(x), y: round2(y) })
+  }
+  return out
+}
+
+/* ---------------------------- 运行时模型（页面内部 / 历史快照） ---------------------------- */
 
 export function hydrateNode(raw) {
-  const kind = KIND_META[raw?.data?.kind] ? raw.data.kind : 'task'
+  const kind = KIND_META[raw?.data?.kind] ? raw.data.kind : DEFAULT_KIND
   const meta = KIND_META[kind]
   return {
     id: String(raw.id),
@@ -106,22 +121,25 @@ export function hydrateNode(raw) {
     data: {
       kind,
       label: typeof raw.data?.label === 'string' ? raw.data.label : meta.label,
-      handler: typeof raw.data?.handler === 'string' ? raw.data.handler : '',
-      desc: typeof raw.data?.desc === 'string' ? raw.data.desc : '',
+      handlers: normalizeHandlers(raw.data?.handlers ?? raw.data?.handler),
     },
   }
 }
 
 export function hydrateEdge(raw) {
+  const d = raw.data || {}
   return createEdge(raw.source, raw.target, raw.sourceHandle, raw.targetHandle, {
     id: raw.id || genId('e'),
-    label: typeof raw.label === 'string' ? raw.label : '',
     pathOptions: { ...EDGE_PATH_OPTIONS, ...(raw.pathOptions || {}) },
-    data: { condition: typeof raw.data?.condition === 'string' ? raw.data.condition : '' },
+    data: {
+      name: typeof d.name === 'string' ? d.name : '',
+      condition: typeof d.condition === 'string' ? d.condition : '',
+      isReject: !!d.isReject,
+      generateNo: !!d.generateNo,
+      waypoints: normalizeWaypoints(d.waypoints),
+    },
   })
 }
-
-/* ---------------------------- 导出 / 序列化 ---------------------------- */
 
 const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100
 
@@ -131,10 +149,9 @@ export function serializeNode(n) {
     type: 'flow',
     position: { x: round2(n.position?.x), y: round2(n.position?.y) },
     data: {
-      kind: n.data?.kind || 'task',
+      kind: n.data?.kind || DEFAULT_KIND,
       label: n.data?.label ?? '',
-      handler: n.data?.handler ?? '',
-      desc: n.data?.desc ?? '',
+      handlers: normalizeHandlers(n.data?.handlers),
     },
   }
 }
@@ -142,31 +159,31 @@ export function serializeNode(n) {
 export function serializeEdge(e) {
   return {
     id: e.id,
-    type: 'smoothstep',
+    type: EDGE_TYPE,
     source: e.source,
     target: e.target,
     sourceHandle: e.sourceHandle ?? null,
     targetHandle: e.targetHandle ?? null,
-    label: e.label ?? '',
     pathOptions: { ...EDGE_PATH_OPTIONS, ...(e.pathOptions || {}) },
-    data: { condition: e.data?.condition ?? '' },
+    data: {
+      name: e.data?.name ?? '',
+      condition: e.data?.condition ?? '',
+      isReject: !!e.data?.isReject,
+      generateNo: !!e.data?.generateNo,
+      waypoints: normalizeWaypoints(e.data?.waypoints),
+    },
   }
 }
 
-export function serializeDoc({ meta, nodes, edges }) {
+/** 历史快照使用的轻量结构 */
+export function serializeStateDoc({ nodes, edges }) {
   return {
-    version: 1,
-    meta: {
-      name: meta?.name || '',
-      category: meta?.category || '',
-      description: meta?.description || '',
-    },
     nodes: (nodes || []).map(serializeNode),
     edges: (edges || []).map(serializeEdge),
   }
 }
 
-/** 校验并清洗外部导入的流程定义，非法数据直接抛出可读错误 */
+/** 清洗旧版导出文件（{ nodes, edges } 结构），供导入兼容 */
 export function normalizeImported(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('文件内容不是有效的流程定义')
@@ -202,7 +219,7 @@ export function normalizeImported(raw) {
     const target = item.target != null ? String(item.target) : ''
     if (!seen.has(source) || !seen.has(target) || source === target) continue
     const id = item.id != null ? String(item.id) : genId('e')
-    // 同一对端口只保留一条连线，避免导入数据与 Vue Flow 的连接校验互相冲突
+    // 同一对端口只保留一条连线，避免与 Vue Flow 的连接校验互相冲突
     const pairKey = `${source}|${target}|${item.sourceHandle ?? ''}|${item.targetHandle ?? ''}`
     if (edgeSeen.has(id) || pairSeen.has(pairKey)) continue
     edgeSeen.add(id)
@@ -210,16 +227,7 @@ export function normalizeImported(raw) {
     edges.push({ ...item, id, source, target })
   }
 
-  const meta =
-    raw.meta && typeof raw.meta === 'object'
-      ? {
-          name: typeof raw.meta.name === 'string' ? raw.meta.name : '',
-          category: typeof raw.meta.category === 'string' ? raw.meta.category : '',
-          description: typeof raw.meta.description === 'string' ? raw.meta.description : '',
-        }
-      : undefined
-
-  return { meta, nodes, edges }
+  return { nodes, edges }
 }
 
 /* ---------------------------- 节点文案换行 ---------------------------- */

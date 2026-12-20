@@ -1,4 +1,4 @@
-import { reactive, computed, watchEffect } from 'vue'
+import { reactive, computed, watchEffect, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   KIND_META,
@@ -6,34 +6,38 @@ import {
   createEdge,
   hydrateNode,
   hydrateEdge,
-  serializeDoc,
-  normalizeImported,
+  serializeStateDoc,
   edgeMarker,
   EDGE_COLOR,
   EDGE_ACTIVE_COLOR,
+  EDGE_COND_COLOR,
 } from '@/utils/flow'
-import { createSampleDoc, DEFAULT_META } from './sample'
+import { buildWorkflowDoc, parseWorkflowDoc } from '@/utils/workflowDoc'
+import {
+  fetchWorkflowDoc,
+  saveWorkflowDoc,
+  FlowServiceUnavailableError,
+} from '@/services/workflowService'
 
-const STORAGE_KEY = 'flow-designer:doc:v1'
 const HISTORY_LIMIT = 80
 const COALESCE_MS = 900
+const LOCAL_PREFIX = 'flow-designer:doc:v3:'
 
 export const state = reactive({
-  meta: { ...DEFAULT_META },
+  /** 当前流程图归属的 OA 流程（由 URL 的 workflow_id + workflow_base 决定） */
+  workflow: { id: 'default', name: '未命名流程', base: null },
   nodes: [],
   edges: [],
   settings: { grid: true, snap: true, minimap: false },
   pane: { w: 0, h: 0 },
   fitToken: 0,
-  test: {
-    active: false,
-    finished: false,
-    overflow: false,
-    currentId: null,
-    visitedIds: [],
-    pathEdgeIds: [],
-    steps: [],
-  },
+  dirty: false,
+  saving: false,
+  snapSuspended: false,
+  /** 'file'：保存到 src/data/workflow；'local'：无文件服务时降级到浏览器本地存储 */
+  storageMode: 'file',
+  savedAt: '',
+  bootError: '',
   history: { past: [], future: [] },
 })
 
@@ -43,49 +47,25 @@ export const canUndo = computed(() => state.history.past.length > 0)
 export const canRedo = computed(() => state.history.future.length > 0)
 export const hasSelection = computed(() => selectedNodes.value.length > 0 || !!selectedEdge.value)
 
-/* ------------------------------ 文档序列化 ------------------------------ */
-
-export function currentDoc() {
-  return serializeDoc({ meta: state.meta, nodes: state.nodes, edges: state.edges })
-}
+/* ------------------------------ 历史与快照 ------------------------------ */
 
 function snapshot() {
-  return JSON.stringify(currentDoc())
+  return JSON.stringify(serializeStateDoc({ nodes: state.nodes, edges: state.edges }))
 }
 
 let lastSnap = ''
+let lastSavedSnap = ''
 let coalesce = { key: '', time: 0 }
-let persistTimer = null
 
-function persistSoon() {
-  clearTimeout(persistTimer)
-  persistTimer = setTimeout(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, snapshot())
-    } catch {
-      /* 本地存储不可用时忽略 */
-    }
-  }, 250)
-}
-
-function persistNow() {
-  clearTimeout(persistTimer)
-  try {
-    localStorage.setItem(STORAGE_KEY, snapshot())
-  } catch {
-    /* 本地存储不可用时忽略 */
-  }
-}
-
-/** 在完成一次变更后调用：记录历史快照并持久化 */
+/** 在完成一次变更后调用：记录历史快照并标记未保存 */
 export function commit(opts = {}) {
   const next = snapshot()
   if (next === lastSnap) return
   const now = Date.now()
+  state.dirty = next !== lastSavedSnap
   if (opts.coalesce && coalesce.key === opts.coalesce && now - coalesce.time < COALESCE_MS) {
     coalesce.time = now
     lastSnap = next
-    persistSoon()
     return
   }
   if (lastSnap) {
@@ -95,25 +75,39 @@ export function commit(opts = {}) {
   state.history.future = []
   lastSnap = next
   coalesce = { key: opts.coalesce || '', time: now }
-  persistSoon()
 }
 
 function resetHistory() {
   state.history.past = []
   state.history.future = []
   lastSnap = snapshot()
+  lastSavedSnap = lastSnap
+  state.dirty = false
   coalesce = { key: '', time: 0 }
 }
 
 function applySnapshot(json) {
   const doc = JSON.parse(json)
   const beforeIds = state.nodes.map((n) => n.id).join(',')
-  stopTest()
-  if (doc.meta) state.meta = { ...state.meta, ...doc.meta }
-  state.nodes = (doc.nodes || []).map(hydrateNode)
-  state.edges = (doc.edges || []).map(hydrateEdge)
-  // 节点集合发生变化（新增 / 删除 / 导入 / 清空）时重新适应画布
-  if (state.nodes.map((n) => n.id).join(',') !== beforeIds) state.fitToken += 1
+  const nextNodes = (doc.nodes || []).map(hydrateNode)
+  const nextEdges = (doc.edges || []).map(hydrateEdge)
+  const idsChanged = nextNodes.map((n) => n.id).join(',') !== beforeIds
+  if (idsChanged) {
+    // 新挂载的节点不要被吸附自动对齐，保持快照中的原始坐标
+    suspendSnap()
+    state.fitToken += 1
+  }
+  state.nodes = nextNodes
+  state.edges = nextEdges
+}
+
+function suspendSnap() {
+  state.snapSuspended = true
+  nextTick(() => {
+    requestAnimationFrame(() => {
+      state.snapSuspended = false
+    })
+  })
 }
 
 export function undo() {
@@ -124,7 +118,7 @@ export function undo() {
   applySnapshot(prev)
   lastSnap = prev
   coalesce = { key: '', time: 0 }
-  persistSoon()
+  state.dirty = lastSnap !== lastSavedSnap
   return true
 }
 
@@ -136,28 +130,81 @@ export function redo() {
   applySnapshot(next)
   lastSnap = next
   coalesce = { key: '', time: 0 }
-  persistSoon()
+  state.dirty = lastSnap !== lastSavedSnap
   return true
 }
 
 /* ------------------------------ 初始化 ------------------------------ */
 
-export function initDesigner() {
-  let doc = null
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) {
-      const parsed = normalizeImported(JSON.parse(raw))
-      if (parsed.nodes.length) doc = parsed
-    }
-  } catch {
-    doc = null
-  }
-  if (!doc) doc = createSampleDoc()
-  state.meta = { ...DEFAULT_META, ...(doc.meta || {}) }
-  state.nodes = doc.nodes.map(hydrateNode)
-  state.edges = doc.edges.map(hydrateEdge)
+/**
+ * 按 workflow_id 初始化基础信息（同步，保证页面立即进入）：
+ * 已有流程图在挂载后由 loadWorkflowState() 异步加载，未保存过则保持空白画布。
+ */
+export function initDesigner({ workflow } = {}) {
+  state.workflow.id = String(workflow?.id || 'default').trim() || 'default'
+  state.workflow.name = String(workflow?.name || '').trim() || '未命名流程'
+  state.workflow.base = workflow?.base || null
+  state.bootError = ''
+  state.storageMode = 'file'
+  state.nodes = []
+  state.edges = []
+  state.savedAt = ''
   resetHistory()
+}
+
+const localKey = () => `${LOCAL_PREFIX}${state.workflow.id}`
+
+function applyLoadedDoc(doc) {
+  if (!doc) {
+    resetHistory()
+    return
+  }
+  let parsed
+  try {
+    parsed = parseWorkflowDoc(doc)
+  } catch (err) {
+    state.bootError = `流程图解析失败：${err?.message || '数据格式错误'}`
+    resetHistory()
+    return
+  }
+  suspendSnap()
+  state.nodes = parsed.nodes
+  state.edges = parsed.edges
+  state.savedAt = doc?.workflow_base?.updated_at || ''
+  state.fitToken += 1
+  resetHistory()
+}
+
+/**
+ * 异步加载当前 workflow_id 的流程图（页面挂载后调用，不阻塞进入页面）：
+ * - 流程文件服务可用：读取 src/data/workflow/<id>.json（无记录 → 空白画布）
+ * - 静态托管无文件服务：自动降级为浏览器本地存储
+ * - 服务返回真实业务错误：记录 bootError 并提示
+ */
+export async function loadWorkflowState() {
+  const id = state.workflow.id
+  try {
+    const doc = await fetchWorkflowDoc(id)
+    state.storageMode = 'file'
+    if (state.dirty || state.nodes.length) return
+    applyLoadedDoc(doc)
+  } catch (err) {
+    if (err instanceof FlowServiceUnavailableError) {
+      state.storageMode = 'local'
+      if (state.dirty || state.nodes.length) return
+      let local = null
+      try {
+        const raw = localStorage.getItem(localKey())
+        if (raw) local = JSON.parse(raw)
+      } catch {
+        local = null
+      }
+      applyLoadedDoc(local)
+      return
+    }
+    state.bootError = `读取流程图失败：${err?.message || '流程文件服务异常'}`
+    resetHistory()
+  }
 }
 
 /* ------------------------------ 选择操作 ------------------------------ */
@@ -199,7 +246,6 @@ export function addNode(kind, center) {
   clearSelectionFlags()
   node.selected = true
   state.nodes.push(node)
-  if (state.test.active) stopTest()
   commit()
   return node
 }
@@ -212,7 +258,6 @@ export function deleteSelected() {
   state.edges = state.edges.filter(
     (e) => !edgeIds.has(e.id) && !nodeIds.has(e.source) && !nodeIds.has(e.target),
   )
-  if (state.test.active) stopTest()
   commit()
   return true
 }
@@ -271,33 +316,7 @@ export async function promptRenameNode(nodeId) {
   }
 }
 
-export async function promptEdgeLabel() {
-  const edge = selectedEdge.value
-  if (!edge) {
-    ElMessage.info('请先选中一条连线')
-    return
-  }
-  try {
-    const { value } = await ElMessageBox.prompt('请输入连线标签（留空则移除）', '连线标签', {
-      inputValue: edge.label || '',
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      inputValidator: (v) => ((v || '').trim().length <= 16 ? true : '标签不超过 16 个字'),
-    })
-    edge.label = (value || '').trim()
-    commit({ coalesce: `edge-label:${edge.id}` })
-  } catch {
-    /* 取消 */
-  }
-}
-
 /* ------------------------------ 属性更新 ------------------------------ */
-
-export function updateMeta(field, value) {
-  if (!(field in state.meta)) return
-  state.meta[field] = value
-  commit({ coalesce: `meta:${field}` })
-}
 
 export function updateNodeData(id, patch, coalesceKey) {
   const node = state.nodes.find((n) => n.id === id)
@@ -306,19 +325,96 @@ export function updateNodeData(id, patch, coalesceKey) {
   commit(coalesceKey ? { coalesce: `${coalesceKey}:${id}` } : undefined)
 }
 
-export function updateEdgeLabel(id, value) {
-  const edge = state.edges.find((e) => e.id === id)
-  if (!edge) return
-  edge.label = value
-  commit({ coalesce: `edge-label:${id}` })
+/** 节点操作者（多选标签）新增 */
+export async function addNodeActor(nodeId) {
+  const node = state.nodes.find((n) => n.id === nodeId)
+  if (!node) return
+  try {
+    const { value } = await ElMessageBox.prompt('请输入操作者（人员或角色名称）', '添加操作者', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      inputPlaceholder: '如：董事长、部门负责人',
+      inputValidator: (v) => {
+        const s = (v || '').trim()
+        if (!s) return '操作者不能为空'
+        if (s.length > 20) return '操作者名称不超过 20 个字'
+        if ((node.data.handlers || []).includes(s)) return '该操作者已存在'
+        if ((node.data.handlers || []).length >= 20) return '操作者数量已达上限'
+        return true
+      },
+    })
+    node.data.handlers = [...(node.data.handlers || []), value.trim()]
+    commit({ coalesce: `actor-add:${node.id}` })
+  } catch {
+    /* 取消 */
+  }
 }
 
-export function updateEdgeCondition(id, value) {
+export function removeNodeActor(nodeId, index) {
+  const node = state.nodes.find((n) => n.id === nodeId)
+  if (!node) return
+  const next = [...(node.data.handlers || [])]
+  next.splice(index, 1)
+  node.data.handlers = next
+  commit({ coalesce: `actor-del:${node.id}` })
+}
+
+export function updateEdgeData(id, patch, coalesceKey) {
   const edge = state.edges.find((e) => e.id === id)
   if (!edge) return
-  if (!edge.data) edge.data = { condition: '' }
-  edge.data.condition = value
-  commit({ coalesce: `edge-cond:${id}` })
+  edge.data = {
+    name: '',
+    condition: '',
+    isReject: false,
+    generateNo: false,
+    waypoints: [],
+    ...(edge.data || {}),
+    ...patch,
+  }
+  commit(coalesceKey ? { coalesce: `${coalesceKey}:${id}` } : undefined)
+}
+
+/** 拖拽改道过程中实时更新连线拐点（不记历史，松手后调用 commitEdgeChange） */
+export function updateEdgeWaypoints(id, waypoints) {
+  const edge = state.edges.find((e) => e.id === id)
+  if (!edge) return
+  edge.data = {
+    name: '',
+    condition: '',
+    isReject: false,
+    generateNo: false,
+    ...(edge.data || {}),
+    waypoints: (waypoints || []).map((p) => ({
+      x: Math.round((Number(p?.x) || 0) * 100) / 100,
+      y: Math.round((Number(p?.y) || 0) * 100) / 100,
+    })),
+  }
+}
+
+export function commitEdgeChange(id) {
+  commit({ coalesce: `edge-route:${id}` })
+}
+
+/** 切换连线终点（目标节点）；同起点/终点/端口已存在连线时禁止切换 */
+export function changeEdgeTarget(edgeId, targetId) {
+  const edge = state.edges.find((e) => e.id === edgeId)
+  if (!edge || !targetId || targetId === edge.source || targetId === edge.target) return false
+  if (!state.nodes.some((n) => n.id === targetId)) return false
+  const duplicated = state.edges.some(
+    (e) =>
+      e.id !== edgeId &&
+      e.source === edge.source &&
+      e.target === targetId &&
+      (e.sourceHandle ?? null) === (edge.sourceHandle ?? null) &&
+      (e.targetHandle ?? null) === (edge.targetHandle ?? null),
+  )
+  if (duplicated) {
+    ElMessage.warning('已存在相同起点、终点与端口的连线')
+    return false
+  }
+  edge.target = targetId
+  commit({ coalesce: `edge-target:${edgeId}` })
+  return true
 }
 
 export function nodeLabel(id) {
@@ -326,93 +422,65 @@ export function nodeLabel(id) {
   return node?.data?.label || '未知节点'
 }
 
-/* ------------------------------ 对齐与分布 ------------------------------ */
-
-const sizeOf = (n) => KIND_META[n.data?.kind] || KIND_META.task
-
-export function alignSelected(mode) {
-  const items = selectedNodes.value
-  const min = mode === 'hdist' || mode === 'vdist' ? 3 : 2
-  if (items.length < min) {
-    ElMessage.info(min === 3 ? '请至少选择 3 个节点进行等距分布' : '请至少选择 2 个节点进行对齐')
-    return
-  }
-  const list = items.map((n) => {
-    const meta = sizeOf(n)
-    return { n, w: meta.w, h: meta.h, x: n.position.x, y: n.position.y }
-  })
-
-  if (mode === 'left') {
-    const v = Math.min(...list.map((i) => i.x))
-    list.forEach((i) => (i.n.position.x = Math.round(v)))
-  } else if (mode === 'right') {
-    const v = Math.max(...list.map((i) => i.x + i.w))
-    list.forEach((i) => (i.n.position.x = Math.round(v - i.w)))
-  } else if (mode === 'hcenter') {
-    const v = list.reduce((s, i) => s + i.x + i.w / 2, 0) / list.length
-    list.forEach((i) => (i.n.position.x = Math.round(v - i.w / 2)))
-  } else if (mode === 'top') {
-    const v = Math.min(...list.map((i) => i.y))
-    list.forEach((i) => (i.n.position.y = Math.round(v)))
-  } else if (mode === 'bottom') {
-    const v = Math.max(...list.map((i) => i.y + i.h))
-    list.forEach((i) => (i.n.position.y = Math.round(v - i.h)))
-  } else if (mode === 'vcenter') {
-    const v = list.reduce((s, i) => s + i.y + i.h / 2, 0) / list.length
-    list.forEach((i) => (i.n.position.y = Math.round(v - i.h / 2)))
-  } else if (mode === 'hdist') {
-    const sorted = [...list].sort((a, b) => a.x + a.w / 2 - (b.x + b.w / 2))
-    const first = sorted[0]
-    const last = sorted[sorted.length - 1]
-    const span = last.x + last.w - first.x
-    const sumW = sorted.reduce((s, i) => s + i.w, 0)
-    const gap = (span - sumW) / (sorted.length - 1)
-    let cursor = first.x + first.w
-    for (let i = 1; i < sorted.length; i++) {
-      const item = sorted[i]
-      if (i === sorted.length - 1) {
-        item.n.position.x = Math.round(last.x)
-        break
-      }
-      item.n.position.x = Math.round(cursor + gap)
-      cursor = item.n.position.x + item.w
-    }
-  } else if (mode === 'vdist') {
-    const sorted = [...list].sort((a, b) => a.y + a.h / 2 - (b.y + b.h / 2))
-    const first = sorted[0]
-    const last = sorted[sorted.length - 1]
-    const span = last.y + last.h - first.y
-    const sumH = sorted.reduce((s, i) => s + i.h, 0)
-    const gap = (span - sumH) / (sorted.length - 1)
-    let cursor = first.y + first.h
-    for (let i = 1; i < sorted.length; i++) {
-      const item = sorted[i]
-      if (i === sorted.length - 1) {
-        item.n.position.y = Math.round(last.y)
-        break
-      }
-      item.n.position.y = Math.round(cursor + gap)
-      cursor = item.n.position.y + item.h
-    }
-  } else {
-    return
-  }
-  commit()
-}
-
 /* ------------------------------ 保存 / 导入 / 导出 ------------------------------ */
 
-export function saveNow() {
-  persistNow()
-  ElMessage.success({ message: '流程已保存到本地', duration: 1600 })
+export function buildCurrentWorkflowDoc() {
+  return buildWorkflowDoc({ workflow: state.workflow, nodes: state.nodes, edges: state.edges })
+}
+
+/**
+ * 保存当前流程图：
+ * - 文件服务可用：写入 src/data/workflow/<workflow_id>.json
+ * - 静态托管无文件服务：降级保存到浏览器本地存储
+ */
+export async function saveNow() {
+  if (state.saving) return false
+  const doc = buildCurrentWorkflowDoc()
+  const savedSnap = snapshot()
+  const markSaved = () => {
+    lastSavedSnap = savedSnap
+    state.savedAt = doc.workflow_base.updated_at
+    state.dirty = snapshot() !== lastSavedSnap
+  }
+  const saveLocal = (message, type = 'success') => {
+    try {
+      localStorage.setItem(localKey(), JSON.stringify(doc))
+      markSaved()
+      ElMessage({ message, type, duration: 2200 })
+      return true
+    } catch (err) {
+      ElMessage.error(`保存失败：${err?.message || '浏览器本地存储不可用'}`)
+      return false
+    }
+  }
+
+  state.saving = true
+  try {
+    if (state.storageMode === 'local') {
+      return saveLocal('流程已保存（浏览器本地）')
+    }
+    await saveWorkflowDoc(state.workflow.id, doc)
+    markSaved()
+    ElMessage.success({ message: '流程已保存', duration: 1600 })
+    return true
+  } catch (err) {
+    if (err instanceof FlowServiceUnavailableError) {
+      state.storageMode = 'local'
+      return saveLocal('流程文件服务不可用，已保存到浏览器本地', 'warning')
+    }
+    ElMessage.error(`保存失败：${err?.message || '未知错误'}`)
+    return false
+  } finally {
+    state.saving = false
+  }
 }
 
 export function exportJSON() {
-  const doc = currentDoc()
+  const doc = buildCurrentWorkflowDoc()
   const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
-  const safeName = (state.meta.name || '流程定义').replace(/[\\/:*?"<>|]/g, '_')
+  const safeName = (state.workflow.name || '流程定义').replace(/[\\/:*?"<>|]/g, '_')
   a.href = url
   a.download = `${safeName}.flow.json`
   document.body.appendChild(a)
@@ -422,66 +490,21 @@ export function exportJSON() {
   ElMessage.success('流程定义已导出')
 }
 
-function applyDoc(doc) {
-  stopTest()
-  if (doc.meta) state.meta = { ...state.meta, ...doc.meta }
-  state.nodes = doc.nodes.map(hydrateNode)
-  state.edges = doc.edges.map(hydrateEdge)
-  state.fitToken += 1
-}
-
 export function importJSONText(text) {
   try {
-    const doc = normalizeImported(JSON.parse(text))
-    if (!doc.nodes.length) throw new Error('文件中没有可导入的节点')
-    const meta = doc.meta || {}
-    if (!meta.name) meta.name = '导入的流程'
-    applyDoc({ ...doc, meta: { ...DEFAULT_META, ...meta } })
+    const parsed = parseWorkflowDoc(JSON.parse(text))
+    if (!parsed.nodes.length) throw new Error('文件中没有可导入的节点')
+    suspendSnap()
+    state.nodes = parsed.nodes
+    state.edges = parsed.edges
+    state.fitToken += 1
     commit()
-    ElMessage.success(`已导入「${state.meta.name}」，共 ${state.nodes.length} 个节点`)
+    ElMessage.success(`已导入 ${state.nodes.length} 个节点，点击保存后写入流程文件`)
     return true
   } catch (err) {
     ElMessage.error(`导入失败：${err?.message || 'JSON 格式不正确'}`)
     return false
   }
-}
-
-export async function newDoc() {
-  if (state.nodes.length) {
-    try {
-      await ElMessageBox.confirm('新建将清空当前画布（可通过撤销恢复），是否继续？', '新建流程', {
-        type: 'warning',
-        confirmButtonText: '新建',
-        cancelButtonText: '取消',
-      })
-    } catch {
-      return
-    }
-  }
-  stopTest()
-  state.meta = { name: '未命名流程', category: '行政审批', description: '' }
-  state.nodes = []
-  state.edges = []
-  commit()
-  ElMessage.success('已创建空白流程')
-}
-
-export async function loadSample() {
-  if (state.nodes.length) {
-    try {
-      await ElMessageBox.confirm('将使用示例流程替换当前画布（可通过撤销恢复），是否继续？', '加载示例', {
-        type: 'warning',
-        confirmButtonText: '加载示例',
-        cancelButtonText: '取消',
-      })
-    } catch {
-      return
-    }
-  }
-  const sample = createSampleDoc()
-  applyDoc(sample)
-  commit()
-  ElMessage.success('已加载示例流程')
 }
 
 /* ------------------------------ 视图设置 ------------------------------ */
@@ -491,77 +514,16 @@ export function toggleSetting(key) {
   state.settings[key] = !state.settings[key]
 }
 
-/* ------------------------------ 流程测试 ------------------------------ */
-
-export function stopTest() {
-  const t = state.test
-  t.active = false
-  t.finished = false
-  t.overflow = false
-  t.currentId = null
-  t.visitedIds = []
-  t.pathEdgeIds = []
-  t.steps = []
-}
-
-export function startTest() {
-  const start = state.nodes.find((n) => n.data?.kind === 'start')
-  if (!start) {
-    ElMessage.warning('流程中缺少「开始」节点，请先添加后再测试')
-    return false
-  }
-  stopTest()
-  const t = state.test
-  t.active = true
-  t.currentId = start.id
-  t.visitedIds = [start.id]
-  t.steps = [{ nodeId: start.id, label: start.data.label || '开始', edgeLabel: '' }]
-  return true
-}
-
-/** 测试前进一步：不传 edgeId 时自动沿唯一出线前进；多分支需显式指定 */
-export function testAdvance(edgeId) {
-  const t = state.test
-  if (!t.active || t.finished) return
-  if (t.steps.length >= 50) {
-    t.finished = true
-    t.overflow = true
-    return
-  }
-  const outs = state.edges.filter((e) => e.source === t.currentId)
-  let edge = null
-  if (edgeId) edge = outs.find((e) => e.id === edgeId) || null
-  else if (outs.length === 1) edge = outs[0]
-  else if (outs.length === 0) {
-    t.finished = true
-    return
-  }
-  if (!edge) return
-  const target = state.nodes.find((n) => n.id === edge.target)
-  if (!target) {
-    t.finished = true
-    return
-  }
-  t.pathEdgeIds.push(edge.id)
-  t.currentId = target.id
-  if (!t.visitedIds.includes(target.id)) t.visitedIds.push(target.id)
-  t.steps.push({ nodeId: target.id, label: target.data.label || '', edgeLabel: edge.label || '' })
-  const nextOuts = state.edges.filter((e) => e.source === target.id)
-  if (target.data?.kind === 'end' || nextOuts.length === 0) t.finished = true
-}
-
-/* ------------------------------ 边样式同步（选中 / 测试高亮） ------------------------------ */
+/* ------------------------------ 边样式同步（选中高亮 / 条件配色） ------------------------------ */
 
 watchEffect(() => {
-  const t = state.test
   for (const e of state.edges) {
-    const traversed = t.active && t.pathEdgeIds.includes(e.id)
-    const selected = !!e.selected
-    const active = selected || traversed
-    e.class = ['flow-edge', selected ? 'is-selected' : '', traversed ? 'traversed' : '']
-      .filter(Boolean)
-      .join(' ')
-    e.animated = traversed
-    e.markerEnd = edgeMarker(active ? EDGE_ACTIVE_COLOR : EDGE_COLOR)
+    const active = !!e.selected
+    const hasCondition = !!(e.data?.condition || '').trim()
+    e.class = 'flow-edge'
+    // 选中连线置顶，保证拖拽手柄不被其它连线遮挡
+    e.zIndex = active ? 1000 : 0
+    const color = active ? EDGE_ACTIVE_COLOR : hasCondition ? EDGE_COND_COLOR : EDGE_COLOR
+    e.markerEnd = edgeMarker(color)
   }
 })

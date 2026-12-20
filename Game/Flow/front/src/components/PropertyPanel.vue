@@ -1,99 +1,61 @@
 <script setup>
 import { computed } from 'vue'
+import { ElMessage } from 'element-plus'
 import AppIcon from './AppIcon.vue'
-import StatsChart from './StatsChart.vue'
 import {
   state,
   selectedNodes,
   selectedEdge,
-  updateMeta,
   updateNodeData,
-  updateEdgeLabel,
-  updateEdgeCondition,
-  nodeLabel,
-  alignSelected,
+  updateEdgeData,
+  addNodeActor,
+  removeNodeActor,
+  changeEdgeTarget,
+  clearSelection,
 } from '@/store/designer'
-import { ALIGN_MIN, KIND_META, KINDS } from '@/utils/flow'
-import { CATEGORIES } from '@/store/sample'
+import { KIND_META, KINDS } from '@/utils/flow'
 
 const node = computed(() => (selectedNodes.value.length === 1 ? selectedNodes.value[0] : null))
 
-const selectionTitle = computed(() => {
-  if (selectedNodes.value.length === 1) return '节点属性'
-  if (selectedEdge.value && !selectedNodes.value.length) return '连线属性'
-  if (selectedNodes.value.length > 1) return '批量操作'
-  return '属性'
+const title = computed(() => {
+  if (node.value) return '节点信息'
+  if (selectedEdge.value) return '出口信息'
+  return '已选节点'
 })
 
-const conditionCount = computed(
-  () => state.nodes.filter((n) => n.data?.kind === 'condition').length,
-)
+const targetOptions = computed(() => {
+  const edge = selectedEdge.value
+  if (!edge) return []
+  return state.nodes
+    .filter((n) => n.id !== edge.source)
+    .map((n) => ({ id: n.id, label: n.data?.label || '未命名节点' }))
+})
 
-const quickAlign = [
-  { key: 'left', label: '左对齐' },
-  { key: 'hcenter', label: '水平居中' },
-  { key: 'right', label: '右对齐' },
-  { key: 'top', label: '顶对齐' },
-  { key: 'vcenter', label: '垂直居中' },
-  { key: 'bottom', label: '底对齐' },
-  { key: 'hdist', label: '水平分布' },
-  { key: 'vdist', label: '垂直分布' },
-].map((a) => ({ ...a, min: ALIGN_MIN[a.key] }))
+const OA_GEAR_ROWS = ['操作菜单', '节点前附加操作', '节点后附加操作', '标题显示设置']
+
+function notOpen() {
+  ElMessage.info('该配置项暂未开放')
+}
+
+function onTargetChange(targetId) {
+  if (selectedEdge.value) changeEdgeTarget(selectedEdge.value.id, targetId)
+}
 </script>
 
 <template>
   <div class="property-panel">
     <div class="panel-header">
-      <span class="panel-title">流程信息</span>
-      <span class="panel-badge">{{ state.nodes.length }} 节点 · {{ state.edges.length }} 连线</span>
+      <span class="panel-title">{{ title }}</span>
+      <button class="panel-close" type="button" title="关闭" @click="clearSelection">
+        <AppIcon name="close" :size="16" />
+      </button>
     </div>
 
     <div class="panel-body">
-      <section class="panel-section">
-        <h4 class="section-title">基础信息</h4>
-        <div class="form-item">
-          <label>路径名称</label>
-          <el-input
-            :model-value="state.meta.name"
-            placeholder="请输入流程名称"
-            maxlength="40"
-            @update:model-value="(v) => updateMeta('name', v)"
-          />
-        </div>
-        <div class="form-item">
-          <label>流程分类</label>
-          <el-select
-            :model-value="state.meta.category"
-            placeholder="请选择分类"
-            style="width: 100%"
-            @update:model-value="(v) => updateMeta('category', v)"
-          >
-            <el-option v-for="c in CATEGORIES" :key="c" :label="c" :value="c" />
-          </el-select>
-        </div>
-        <div class="form-item">
-          <label>流程说明</label>
-          <el-input
-            type="textarea"
-            :rows="2"
-            resize="none"
-            :model-value="state.meta.description"
-            placeholder="补充流程适用场景与审批规则"
-            maxlength="120"
-            @update:model-value="(v) => updateMeta('description', v)"
-          />
-        </div>
-      </section>
-
-      <section class="panel-section">
-        <h4 class="section-title">
-          <span>{{ selectionTitle }}</span>
-          <span v-if="selectedNodes.length > 1" class="section-tag">{{ selectedNodes.length }} 个节点</span>
-        </h4>
-
-        <template v-if="node">
-          <div class="form-item">
-            <label>节点名称</label>
+      <template v-if="node">
+        <div class="prop-row">
+          <div class="prop-label">节点名称</div>
+          <div class="prop-value">
             <el-input
               :model-value="node.data.label"
               maxlength="24"
@@ -101,120 +63,115 @@ const quickAlign = [
               @update:model-value="(v) => updateNodeData(node.id, { label: v }, 'label')"
             />
           </div>
-          <div class="form-item">
-            <label>节点类型</label>
+        </div>
+        <div class="prop-row">
+          <div class="prop-label">操作者</div>
+          <div class="prop-value">
+            <div class="actor-box">
+              <span v-for="(name, i) in node.data.handlers || []" :key="i" class="actor-tag">
+                {{ name }}
+                <button
+                  class="actor-remove"
+                  type="button"
+                  title="移除操作者"
+                  @click="removeNodeActor(node.id, i)"
+                >
+                  ×
+                </button>
+              </span>
+              <button class="actor-add" type="button" title="添加操作者" @click="addNodeActor(node.id)">
+                +
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="prop-row">
+          <div class="prop-label">表单内容</div>
+          <div class="prop-value">
+            <button class="prop-link" type="button" @click="notOpen">Html模式</button>
+          </div>
+        </div>
+        <div v-for="label in OA_GEAR_ROWS" :key="label" class="prop-row">
+          <div class="prop-label">{{ label }}</div>
+          <div class="prop-value">
+            <button class="gear-btn" type="button" :title="label" @click="notOpen">
+              <AppIcon name="gear" :size="17" />
+            </button>
+          </div>
+        </div>
+        <div class="prop-row">
+          <div class="prop-label">类型</div>
+          <div class="prop-value">
             <el-select
               :model-value="node.data.kind"
               style="width: 100%"
               @update:model-value="(v) => updateNodeData(node.id, { kind: v })"
             >
-              <el-option
-                v-for="k in KINDS"
-                :key="k"
-                :label="`${KIND_META[k].label} · ${KIND_META[k].desc}`"
-                :value="k"
-              />
+              <el-option v-for="k in KINDS" :key="k" :label="KIND_META[k].label" :value="k" />
             </el-select>
           </div>
-          <div class="form-item">
-            <label>处理人 / 角色</label>
-            <el-input
-              :model-value="node.data.handler"
-              placeholder="如：部门负责人"
-              maxlength="20"
-              @update:model-value="(v) => updateNodeData(node.id, { handler: v }, 'handler')"
-            />
-          </div>
-          <div class="form-item">
-            <label>节点说明</label>
-            <el-input
-              type="textarea"
-              :rows="2"
-              resize="none"
-              :model-value="node.data.desc"
-              placeholder="办理要求或需提交的材料"
-              maxlength="80"
-              @update:model-value="(v) => updateNodeData(node.id, { desc: v }, 'desc')"
-            />
-          </div>
-        </template>
+        </div>
+      </template>
 
-        <template v-else-if="selectedEdge">
-          <div class="form-item">
-            <label>连线走向</label>
-            <div class="edge-route">
-              <span>{{ nodeLabel(selectedEdge.source) }}</span>
-              <AppIcon name="arrow-right" :size="14" />
-              <span>{{ nodeLabel(selectedEdge.target) }}</span>
-            </div>
-          </div>
-          <div class="form-item">
-            <label>连线标签</label>
+      <template v-else-if="selectedEdge">
+        <div class="prop-row">
+          <div class="prop-label">出口名称</div>
+          <div class="prop-value">
             <el-input
-              :model-value="selectedEdge.label"
-              placeholder="如：同意 / 需招标"
-              maxlength="16"
-              @update:model-value="(v) => updateEdgeLabel(selectedEdge.id, v)"
+              :model-value="selectedEdge.data?.name || ''"
+              placeholder="如：出口11"
+              maxlength="30"
+              @update:model-value="(v) => updateEdgeData(selectedEdge.id, { name: v }, 'edge-name')"
             />
-          </div>
-          <div class="form-item">
-            <label>流转条件</label>
-            <el-input
-              :model-value="selectedEdge.data?.condition"
-              placeholder="如：金额 ≥ 50 万"
-              maxlength="60"
-              @update:model-value="(v) => updateEdgeCondition(selectedEdge.id, v)"
-            />
-          </div>
-        </template>
-
-        <template v-else-if="selectedNodes.length > 1">
-          <div class="hint-box">
-            已选中 {{ selectedNodes.length }} 个节点，可快速对齐或等距分布（分布需至少 3 个节点）。
-          </div>
-          <div class="quick-align">
-            <button
-              v-for="a in quickAlign"
-              :key="a.key"
-              class="quick-align-btn"
-              type="button"
-              :disabled="selectedNodes.length < a.min"
-              @click="alignSelected(a.key)"
-            >
-              {{ a.label }}
-            </button>
-          </div>
-        </template>
-
-        <template v-else>
-          <div class="hint-box">
-            在画布中点击节点或连线以编辑属性；悬停节点后从边缘圆点拖拽即可连线，双击节点可快速重命名。
-          </div>
-        </template>
-      </section>
-
-      <section class="panel-section stats-section">
-        <h4 class="section-title">流程统计</h4>
-        <div class="stat-grid">
-          <div class="stat-card">
-            <b>{{ state.nodes.length }}</b>
-            <span>节点总数</span>
-          </div>
-          <div class="stat-card">
-            <b>{{ state.edges.length }}</b>
-            <span>连线总数</span>
-          </div>
-          <div class="stat-card">
-            <b>{{ conditionCount }}</b>
-            <span>条件路由</span>
-          </div>
-          <div class="stat-card">
-            <b>{{ state.test.active ? state.test.steps.length : '—' }}</b>
-            <span>测试步数</span>
           </div>
         </div>
-        <StatsChart />
-      </section>
+        <div class="prop-row">
+          <div class="prop-label">目标节点</div>
+          <div class="prop-value">
+            <el-select
+              :model-value="selectedEdge.target"
+              placeholder="请选择目标节点"
+              style="width: 100%"
+              @update:model-value="onTargetChange"
+            >
+              <el-option v-for="opt in targetOptions" :key="opt.id" :label="opt.label" :value="opt.id" />
+            </el-select>
+          </div>
+        </div>
+        <div class="prop-row">
+          <div class="prop-label">是否退回</div>
+          <div class="prop-value">
+            <el-checkbox
+              :model-value="!!selectedEdge.data?.isReject"
+              @update:model-value="(v) => updateEdgeData(selectedEdge.id, { isReject: !!v }, 'edge-reject')"
+            />
+          </div>
+        </div>
+        <div class="prop-row">
+          <div class="prop-label">生成编号</div>
+          <div class="prop-value">
+            <el-checkbox
+              :model-value="!!selectedEdge.data?.generateNo"
+              @update:model-value="(v) => updateEdgeData(selectedEdge.id, { generateNo: !!v }, 'edge-genno')"
+            />
+          </div>
+        </div>
+        <div class="prop-row">
+          <div class="prop-label">条件</div>
+          <div class="prop-value">
+            <el-input
+              :model-value="selectedEdge.data?.condition || ''"
+              placeholder="如：金额 ≥ 50 万"
+              maxlength="60"
+              @update:model-value="(v) => updateEdgeData(selectedEdge.id, { condition: v }, 'edge-cond')"
+            />
+          </div>
+        </div>
+      </template>
+
+      <div v-else class="hint-box panel-hint">
+        已选择 {{ selectedNodes.length }} 个节点，按 <kbd>Delete</kbd> 可批量删除。
+      </div>
     </div>
   </div>
 </template>

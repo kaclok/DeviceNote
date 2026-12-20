@@ -1,8 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { Handle, Position } from '@vue-flow/core'
-import { KIND_META, wrapLabel } from '@/utils/flow'
-import { state } from '@/store/designer'
+import { KIND_META, DEFAULT_KIND, wrapLabel } from '@/utils/flow'
 
 defineOptions({ inheritAttrs: false })
 
@@ -13,17 +12,10 @@ const props = defineProps({
   dragging: { type: Boolean, default: false },
 })
 
-const kind = computed(() => (KIND_META[props.data.kind] ? props.data.kind : 'task'))
+const kind = computed(() => (KIND_META[props.data.kind] ? props.data.kind : DEFAULT_KIND))
 const meta = computed(() => KIND_META[kind.value])
+const shape = computed(() => meta.value.shape || 'roundRect')
 const lines = computed(() => wrapLabel(props.data.label, meta.value.perLine))
-
-const isVisited = computed(() => state.test.active && state.test.visitedIds.includes(props.id))
-const isCurrent = computed(() => state.test.active && state.test.currentId === props.id)
-
-const diamondPoints = computed(() => {
-  const { w, h } = meta.value
-  return `${w / 2},1 ${w - 1},${h / 2} ${w / 2},${h - 1} 1,${h / 2}`
-})
 
 const hexPoints = computed(() => {
   const { w, h } = meta.value
@@ -42,10 +34,7 @@ const sides = [
 <template>
   <div
     class="flow-node"
-    :class="[
-      `kind-${kind}`,
-      { selected, dragging, 'test-visited': isVisited, 'test-current': isCurrent },
-    ]"
+    :class="[`kind-${kind}`, { selected, dragging }]"
     :style="{ width: `${meta.w}px`, height: `${meta.h}px` }"
   >
     <svg
@@ -55,27 +44,17 @@ const sides = [
       :viewBox="`0 0 ${meta.w} ${meta.h}`"
       aria-hidden="true"
     >
-      <polygon v-if="kind === 'condition'" :points="diamondPoints" class="shape" />
-      <polygon v-else-if="kind === 'auto'" :points="hexPoints" class="shape" />
-      <template v-else-if="kind === 'start' || kind === 'end'">
+      <polygon v-if="shape === 'hexagon'" :points="hexPoints" class="shape" />
+      <template v-else-if="shape === 'circle' || shape === 'circleDouble'">
         <circle :cx="meta.w / 2" :cy="meta.h / 2" :r="meta.w / 2 - 1" class="shape" />
         <circle
-          v-if="kind === 'end'"
+          v-if="shape === 'circleDouble'"
           :cx="meta.w / 2"
           :cy="meta.h / 2"
           :r="meta.w / 2 - 5"
           class="shape-inner"
         />
       </template>
-      <rect
-        v-else-if="kind === 'annotation'"
-        x="1"
-        y="1"
-        :width="meta.w - 2"
-        :height="meta.h - 2"
-        rx="7"
-        class="shape shape-annotation"
-      />
       <rect v-else x="1" y="1" :width="meta.w - 2" :height="meta.h - 2" rx="10" class="shape" />
     </svg>
 

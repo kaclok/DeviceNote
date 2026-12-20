@@ -6,5 +6,14 @@ import '@vue-flow/core/dist/style.css'
 import '@vue-flow/minimap/dist/style.css'
 import './styles/main.css'
 import App from './App.vue'
+import router from './router'
+import { resolveWorkflow } from '@/config/workflows'
+import { initDesigner, loadWorkflowState } from '@/store/designer'
 
-createApp(App).use(ElementPlus, { locale: zhCn }).mount('#app')
+// 同步完成基础初始化并立即挂载页面，流程图文件异步加载，避免接口异常/超时导致进不去页面
+const workflow = resolveWorkflow()
+initDesigner({ workflow })
+
+createApp(App).use(router).use(ElementPlus, { locale: zhCn }).mount('#app')
+
+loadWorkflowState()
