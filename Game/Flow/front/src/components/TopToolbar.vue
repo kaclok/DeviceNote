@@ -28,8 +28,8 @@ const editTools = [
     title: () => (state.dirty ? '保存（Ctrl+S）· 有未保存修改' : '保存（Ctrl+S）'),
     run: saveNow,
   },
-  { key: 'import', icon: 'arrow-up', title: () => '导入流程图', run: pickFile },
-  { key: 'export', icon: 'arrow-down', title: () => '导出流程图', run: exportJSON },
+  { key: 'import', icon: 'import', title: () => '导入流程图', run: pickFile },
+  { key: 'export', icon: 'export', title: () => '导出流程图', run: exportJSON },
   { key: 'undo', icon: 'undo', title: () => '撤销（Ctrl+Z）', run: undo, disabled: () => !canUndo.value },
   { key: 'redo', icon: 'redo', title: () => '重做（Ctrl+Shift+Z）', run: redo, disabled: () => !canRedo.value },
   {

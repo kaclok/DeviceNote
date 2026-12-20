@@ -32,7 +32,6 @@ export const KIND_COLORS = Object.fromEntries(KINDS.map((k) => [k, KIND_META[k].
 
 export const EDGE_COLOR = '#94a3b8'
 export const EDGE_ACTIVE_COLOR = '#2f7df6'
-export const EDGE_COND_COLOR = '#d9932f'
 export const EDGE_PATH_OPTIONS = { borderRadius: 8, offset: 22 }
 export const EDGE_TYPE = 'flow'
 
@@ -40,6 +39,12 @@ let seq = 0
 export function genId(prefix = 'n') {
   seq += 1
   return `${prefix}_${Date.now().toString(36)}${seq.toString(36)}${Math.random().toString(36).slice(2, 5)}`
+}
+
+/** 操作组名称（默认取节点名称；为空表示跟随节点名称） */
+export function normalizeGroupName(raw) {
+  const s = typeof raw === 'string' ? raw.trim() : ''
+  return s.slice(0, 40)
 }
 
 /** 规范化操作者列表（兼容旧数据里的单个 handler 字符串） */
@@ -54,6 +59,95 @@ export function normalizeHandlers(raw) {
   return Array.from(new Set(list)).slice(0, 20)
 }
 
+/** 会签属性（审批方式）枚举：非会签（多人仅需一人审批）/ 会签 / 依次 */
+export const SIGN_MODES = [
+  { value: 'non_countersign', label: '非会签', desc: '非会签：多人中只需要一个人审批即可' },
+  { value: 'countersign', label: '会签', desc: '会签：多人均需审批' },
+  { value: 'sequential', label: '依次', desc: '依次：按顺序依次审批' },
+]
+export const DEFAULT_SIGN_MODE = 'non_countersign'
+
+export function normalizeSignMode(raw, fallback = DEFAULT_SIGN_MODE) {
+  if (typeof raw !== 'string') return fallback
+  const s = raw.trim()
+  if (SIGN_MODES.some((m) => m.value === s)) return s
+  const legacy = { 非会签: 'non_countersign', 会签: 'countersign', 依次: 'sequential', 抢签: 'non_countersign' }
+  return legacy[s] || fallback
+}
+
+export function signModeLabel(raw) {
+  const code = normalizeSignMode(raw)
+  return SIGN_MODES.find((m) => m.value === code)?.label || '非会签'
+}
+
+/** 规范化操作组配置行（操作者列表：类型 / 名称 / 级别 / 会签属性 / 条件） */
+export function normalizeOperatorRows(raw) {
+  if (!Array.isArray(raw)) return []
+  const str = (v) => (typeof v === 'string' ? v.trim() : '')
+  const out = []
+  for (const r of raw) {
+    if (out.length >= 60) break
+    if (!r || typeof r !== 'object') continue
+    const name = str(r.name)
+    if (!name) continue
+    out.push({
+      id: str(r.id) || genId('op'),
+      typeLabel: str(r.typeLabel) || '指定人',
+      name: name.slice(0, 64),
+      level: str(r.level),
+      signMode: normalizeSignMode(r.signMode),
+      condition: str(r.condition).slice(0, 255),
+      source: str(r.source) || 'general',
+    })
+  }
+  return out
+}
+
+/** 规范化操作组三个 tab 的表单配置（通用 / 表单字段 / 矩阵） */
+export function normalizeOperatorConfig(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const s = (v) => (typeof v === 'string' ? v : '')
+  const g = raw.general && typeof raw.general === 'object' ? raw.general : {}
+  const f = raw.formField && typeof raw.formField === 'object' ? raw.formField : {}
+  const m = raw.matrix && typeof raw.matrix === 'object' ? raw.matrix : {}
+  let conditions = Array.isArray(m.conditions) ? m.conditions.filter((c) => typeof c === 'string').slice(0, 10) : []
+  if (!conditions.length) conditions = ['']
+  const legacyType = s(g.type)
+  const genType = ['user', 'dept', 'company', 'role', 'creator'].includes(legacyType)
+    ? legacyType
+    : legacyType === 'branch'
+      ? 'company'
+      : ['all', 'post', 'nodeActor'].includes(legacyType)
+        ? 'user'
+        : 'user'
+  return {
+    general: {
+      type: genType,
+      signMode: normalizeSignMode(g.signMode),
+      condition: s(g.condition),
+    },
+    formField: {
+      objectType: ['hr', 'dept', 'company', 'role'].includes(s(f.objectType)) ? s(f.objectType) : 'hr',
+      field: s(f.field),
+      valueType: s(f.valueType) || '本人',
+      signMode: normalizeSignMode(f.signMode),
+      condition: s(f.condition),
+    },
+    matrix: {
+      table: s(m.table),
+      conditions,
+      signMode: normalizeSignMode(m.signMode),
+      operator: s(m.operator),
+      condition: s(m.condition),
+    },
+  }
+}
+
+/** 节点是否需要操作组：仅自动节点不需要，开始 / 审批 / 结束均可配置操作组 */
+export function kindNeedsOperator(kind) {
+  return kind !== 'auto'
+}
+
 /** 创建 Vue Flow 节点（position 为左上角，center 为中心点） */
 export function createNode(kind, center, data = {}) {
   const validKind = KIND_META[kind] ? kind : DEFAULT_KIND
@@ -66,7 +160,15 @@ export function createNode(kind, center, data = {}) {
       y: Math.round((center?.y ?? 0) - meta.h / 2),
     },
     selected: false,
-    data: { kind: validKind, label: meta.label, handlers: [], ...data },
+    data: {
+      kind: validKind,
+      label: meta.label,
+      handlers: [],
+      operatorRows: [],
+      operatorConfig: null,
+      operatorGroupName: '',
+      ...data,
+    },
   }
 }
 
@@ -113,6 +215,7 @@ export function normalizeWaypoints(raw, limit = 24) {
 export function hydrateNode(raw) {
   const kind = KIND_META[raw?.data?.kind] ? raw.data.kind : DEFAULT_KIND
   const meta = KIND_META[kind]
+  const hasOperator = kindNeedsOperator(kind)
   return {
     id: String(raw.id),
     type: 'flow',
@@ -121,7 +224,10 @@ export function hydrateNode(raw) {
     data: {
       kind,
       label: typeof raw.data?.label === 'string' ? raw.data.label : meta.label,
-      handlers: normalizeHandlers(raw.data?.handlers ?? raw.data?.handler),
+      handlers: hasOperator ? normalizeHandlers(raw.data?.handlers ?? raw.data?.handler) : [],
+      operatorRows: hasOperator ? normalizeOperatorRows(raw.data?.operatorRows) : [],
+      operatorConfig: hasOperator ? normalizeOperatorConfig(raw.data?.operatorConfig) : null,
+      operatorGroupName: hasOperator ? normalizeGroupName(raw.data?.operatorGroupName) : '',
     },
   }
 }
@@ -144,14 +250,19 @@ export function hydrateEdge(raw) {
 const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100
 
 export function serializeNode(n) {
+  const kind = n.data?.kind || DEFAULT_KIND
+  const hasOperator = kindNeedsOperator(kind)
   return {
     id: n.id,
     type: 'flow',
     position: { x: round2(n.position?.x), y: round2(n.position?.y) },
     data: {
-      kind: n.data?.kind || DEFAULT_KIND,
+      kind,
       label: n.data?.label ?? '',
-      handlers: normalizeHandlers(n.data?.handlers),
+      handlers: hasOperator ? normalizeHandlers(n.data?.handlers) : [],
+      operatorRows: hasOperator ? normalizeOperatorRows(n.data?.operatorRows) : [],
+      operatorConfig: hasOperator ? normalizeOperatorConfig(n.data?.operatorConfig) : null,
+      operatorGroupName: hasOperator ? normalizeGroupName(n.data?.operatorGroupName) : '',
     },
   }
 }

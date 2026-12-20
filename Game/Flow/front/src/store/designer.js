@@ -10,7 +10,11 @@ import {
   edgeMarker,
   EDGE_COLOR,
   EDGE_ACTIVE_COLOR,
-  EDGE_COND_COLOR,
+  normalizeHandlers,
+  normalizeOperatorRows,
+  normalizeOperatorConfig,
+  normalizeGroupName,
+  kindNeedsOperator,
 } from '@/utils/flow'
 import { buildWorkflowDoc, parseWorkflowDoc } from '@/utils/workflowDoc'
 import {
@@ -322,41 +326,36 @@ export function updateNodeData(id, patch, coalesceKey) {
   const node = state.nodes.find((n) => n.id === id)
   if (!node) return
   Object.assign(node.data, patch)
+  // 自动节点不需要操作者，切换为自动类型时清空操作组
+  if (patch.kind !== undefined && !kindNeedsOperator(patch.kind)) {
+    node.data.handlers = []
+    node.data.operatorRows = []
+    node.data.operatorConfig = null
+    node.data.operatorGroupName = ''
+  }
   commit(coalesceKey ? { coalesce: `${coalesceKey}:${id}` } : undefined)
 }
 
-/** 节点操作者（多选标签）新增 */
-export async function addNodeActor(nodeId) {
+/**
+ * 保存节点的操作组配置（操作组弹窗「保存」）：
+ * rows 为已设操作者明细（类型/名称/级别/会签属性/条件），handlers 由名称去重同步，兼容 OA workflow_nodeactor。
+ */
+export function updateNodeOperators(nodeId, payload = {}) {
   const node = state.nodes.find((n) => n.id === nodeId)
-  if (!node) return
-  try {
-    const { value } = await ElMessageBox.prompt('请输入操作者（人员或角色名称）', '添加操作者', {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      inputPlaceholder: '如：董事长、部门负责人',
-      inputValidator: (v) => {
-        const s = (v || '').trim()
-        if (!s) return '操作者不能为空'
-        if (s.length > 20) return '操作者名称不超过 20 个字'
-        if ((node.data.handlers || []).includes(s)) return '该操作者已存在'
-        if ((node.data.handlers || []).length >= 20) return '操作者数量已达上限'
-        return true
-      },
-    })
-    node.data.handlers = [...(node.data.handlers || []), value.trim()]
-    commit({ coalesce: `actor-add:${node.id}` })
-  } catch {
-    /* 取消 */
+  if (!node) return false
+  const rows = normalizeOperatorRows(payload.rows)
+  const handlers = normalizeHandlers(rows.map((r) => r.name))
+  const groupPatch =
+    payload.groupName !== undefined ? { operatorGroupName: normalizeGroupName(payload.groupName) } : {}
+  node.data = {
+    ...node.data,
+    handlers,
+    operatorRows: rows,
+    operatorConfig: normalizeOperatorConfig(payload.operatorConfig),
+    ...groupPatch,
   }
-}
-
-export function removeNodeActor(nodeId, index) {
-  const node = state.nodes.find((n) => n.id === nodeId)
-  if (!node) return
-  const next = [...(node.data.handlers || [])]
-  next.splice(index, 1)
-  node.data.handlers = next
-  commit({ coalesce: `actor-del:${node.id}` })
+  commit({ coalesce: `operators:${nodeId}` })
+  return true
 }
 
 export function updateEdgeData(id, patch, coalesceKey) {
@@ -519,11 +518,10 @@ export function toggleSetting(key) {
 watchEffect(() => {
   for (const e of state.edges) {
     const active = !!e.selected
-    const hasCondition = !!(e.data?.condition || '').trim()
     e.class = 'flow-edge'
     // 选中连线置顶，保证拖拽手柄不被其它连线遮挡
     e.zIndex = active ? 1000 : 0
-    const color = active ? EDGE_ACTIVE_COLOR : hasCondition ? EDGE_COND_COLOR : EDGE_COLOR
+    const color = active ? EDGE_ACTIVE_COLOR : EDGE_COLOR
     e.markerEnd = edgeMarker(color)
   }
 })

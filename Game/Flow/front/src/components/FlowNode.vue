@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { Handle, Position } from '@vue-flow/core'
-import { KIND_META, DEFAULT_KIND, wrapLabel } from '@/utils/flow'
+import { KIND_META, DEFAULT_KIND, wrapLabel, kindNeedsOperator } from '@/utils/flow'
 
 defineOptions({ inheritAttrs: false })
 
@@ -16,6 +16,10 @@ const kind = computed(() => (KIND_META[props.data.kind] ? props.data.kind : DEFA
 const meta = computed(() => KIND_META[kind.value])
 const shape = computed(() => meta.value.shape || 'roundRect')
 const lines = computed(() => wrapLabel(props.data.label, meta.value.perLine))
+// 需要操作组的节点（开始 / 审批 / 结束）未配置操作组时在右上角提示
+const missingOperator = computed(
+  () => kindNeedsOperator(kind.value) && !(props.data.handlers || []).length,
+)
 
 const hexPoints = computed(() => {
   const { w, h } = meta.value
@@ -61,6 +65,8 @@ const sides = [
     <div class="node-label" :class="`label-${kind}`">
       <span v-for="(line, i) in lines" :key="i">{{ line }}</span>
     </div>
+
+    <span v-if="missingOperator" class="node-warn" title="未设置操作组">!</span>
 
     <Handle
       v-for="s in sides"

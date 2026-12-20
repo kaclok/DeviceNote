@@ -1,21 +1,28 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import AppIcon from './AppIcon.vue'
+import OperatorDialog from './OperatorDialog.vue'
 import {
   state,
   selectedNodes,
   selectedEdge,
   updateNodeData,
   updateEdgeData,
-  addNodeActor,
-  removeNodeActor,
   changeEdgeTarget,
+  updateNodeOperators,
   clearSelection,
 } from '@/store/designer'
-import { KIND_META, KINDS } from '@/utils/flow'
+import { KIND_META, KINDS, kindNeedsOperator } from '@/utils/flow'
 
 const node = computed(() => (selectedNodes.value.length === 1 ? selectedNodes.value[0] : null))
+
+/** 操作组显示名称：优先自定义操作组名称，默认与节点名称一致 */
+const groupName = computed(() => {
+  const n = node.value
+  if (!n) return ''
+  return (n.data?.operatorGroupName || '').trim() || n.data?.label || '未命名操作组'
+})
 
 const title = computed(() => {
   if (node.value) return '节点信息'
@@ -33,12 +40,25 @@ const targetOptions = computed(() => {
 
 const OA_GEAR_ROWS = ['操作菜单', '节点前附加操作', '节点后附加操作', '标题显示设置']
 
+const operatorDialog = ref(false)
+
+function onPlusClick() {
+  if (!node.value || !kindNeedsOperator(node.value.data?.kind)) return
+  operatorDialog.value = true
+}
+
 function notOpen() {
   ElMessage.info('该配置项暂未开放')
 }
 
 function onTargetChange(targetId) {
   if (selectedEdge.value) changeEdgeTarget(selectedEdge.value.id, targetId)
+}
+
+function onRemoveGroup() {
+  if (!node.value) return
+  updateNodeOperators(node.value.id, { rows: [], operatorConfig: null, groupName: '' })
+  ElMessage.success('操作组已删除')
 }
 </script>
 
@@ -64,24 +84,37 @@ function onTargetChange(targetId) {
             />
           </div>
         </div>
-        <div class="prop-row">
-          <div class="prop-label">操作者</div>
+        <div v-if="kindNeedsOperator(node.data.kind)" class="prop-row">
+          <div class="prop-label">操作组</div>
           <div class="prop-value">
-            <div class="actor-box">
-              <span v-for="(name, i) in node.data.handlers || []" :key="i" class="actor-tag">
-                {{ name }}
+            <div
+              class="actor-box actor-trigger"
+              title="点击配置操作组"
+              @click="operatorDialog = true"
+            >
+              <span class="actor-add-wrap" @click.stop>
                 <button
-                  class="actor-remove"
+                  class="actor-add"
                   type="button"
-                  title="移除操作者"
-                  @click="removeNodeActor(node.id, i)"
+                  :disabled="!!(node.data.handlers || []).length"
+                  :title="(node.data.handlers || []).length ? '已设置操作者' : '添加操作者'"
+                  @click="onPlusClick"
                 >
-                  ×
+                  +
                 </button>
               </span>
-              <button class="actor-add" type="button" title="添加操作者" @click="addNodeActor(node.id)">
-                +
-              </button>
+              <span v-if="(node.data.handlers || []).length" class="actor-tag" :title="`操作组：${groupName}`">
+                {{ groupName }}
+                <button
+                  class="actor-tag-del"
+                  type="button"
+                  title="删除操作组"
+                  @click.stop="onRemoveGroup"
+                >
+                  <AppIcon name="close" :size="9" />
+                </button>
+              </span>
+              <span v-else class="actor-placeholder">点击选择操作者</span>
             </div>
           </div>
         </div>
@@ -173,5 +206,11 @@ function onTargetChange(targetId) {
         已选择 {{ selectedNodes.length }} 个节点，按 <kbd>Delete</kbd> 可批量删除。
       </div>
     </div>
+
+    <OperatorDialog
+      v-if="operatorDialog && node && kindNeedsOperator(node.data.kind)"
+      v-model="operatorDialog"
+      :node-id="node.id"
+    />
   </div>
 </template>
