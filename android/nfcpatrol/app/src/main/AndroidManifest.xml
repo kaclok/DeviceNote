@@ -44,9 +44,6 @@
             android:name=".logic.activity.InspectionActivity"
             android:exported="false" />
         <activity
-            android:name=".logic.activity.SubmitActivity"
-            android:exported="false" />
-        <activity
             android:name=".logic.activity.PointsActivity"
             android:exported="false" />
         <activity

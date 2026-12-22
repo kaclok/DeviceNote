@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -15,13 +16,14 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.smlj.nfcpatrol.R;
 import com.smlj.nfcpatrol.core.network.ActivitySafeCallback;
-import com.smlj.nfcpatrol.logic.Const;
+import com.smlj.nfcpatrol.logic.UserSession;
 import com.smlj.nfcpatrol.logic.network.NFCPatrol.LineInfo;
 import com.smlj.nfcpatrol.logic.network.NFCPatrol.RecordInfo;
 import com.smlj.nfcpatrol.logic.network.NFCPatrol.TNFCPatrolPoint;
@@ -29,6 +31,8 @@ import com.smlj.nfcpatrol.logic.network.NFCPatrol.api.NFCPatrolDao;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
+import java.util.Locale;
 
 import retrofit2.Call;
 
@@ -38,6 +42,8 @@ public class PointsActivity extends AppCompatActivity {
     private RecyclerView recyclerView;
     private Call<ArrayList<RecordInfo>> call;
     private TNFCPatrolPoint point;
+    private View loadingView;
+    private TextView emptyView;
 
     private ActivityResultLauncher<Intent> nfcLauncher;
 
@@ -46,11 +52,17 @@ public class PointsActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_points);
+        // 页头渐变延伸到状态栏下方，状态栏图标用浅色
+        View header = findViewById(R.id.header);
+        final int headerPaddingTop = header.getPaddingTop();
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
+            v.setPadding(systemBars.left, 0, systemBars.right, systemBars.bottom);
+            header.setPaddingRelative(header.getPaddingStart(), headerPaddingTop + systemBars.top,
+                    header.getPaddingEnd(), header.getPaddingBottom());
             return insets;
         });
+        WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView()).setAppearanceLightStatusBars(false);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             lineInfo = getIntent().getSerializableExtra("line", LineInfo.class);
@@ -59,22 +71,21 @@ public class PointsActivity extends AppCompatActivity {
         }
 
         var btnWebview = findViewById(R.id.btn_webview);
-        btnWebview.setOnClickListener(v -> {
-            /*String url = "http://117.36.227.42:4177/pages/ai_entry/index.html";
-            Intent intent = new Intent(this, WebViewActivity.class);
-            intent.putExtra("url", url);
-            startActivity(intent);*/
+        btnWebview.setOnClickListener(v -> refresh());
 
-            refresh();
-        });
-
-        var prefs = getSharedPreferences(Const.prefsTag, MODE_PRIVATE);
-        var prefsTag_person = prefs.getString(Const.prefsTag_person, "*");
-        var prefsTag_zzName = prefs.getString(Const.prefsTag_zzName, "*");
-        var prefsTag_deptName = prefs.getString(Const.prefsTag_deptName, "*");
-
+        // 页头：标题与路线列表页一致（装置/班组/操作者），下方附加路线名/何时开始/点位数
         TextView tv_title = findViewById(R.id.tv_title);
-        tv_title.setText(prefsTag_zzName + " / " + prefsTag_deptName + " / " + prefsTag_person);
+        TextView tv_line_meta = findViewById(R.id.tv_line_meta);
+
+        tv_title.setText(UserSession.displayPath(this));
+
+        var line = lineInfo == null ? null : lineInfo.getLine();
+        String lineName = (line == null || line.getLinename() == null) ? "--" : line.getLinename();
+
+        Date time = lineInfo == null ? null : lineInfo.getTime();
+        String timeText = time == null ? "--" : new SimpleDateFormat("MM-dd HH时开始", Locale.CHINA).format(time);
+        int totalPoints = (line == null || line.getPointids() == null) ? 0 : line.getPointids().length;
+        tv_line_meta.setText(getString(R.string.line_meta, lineName, timeText, totalPoints));
 
         // 注册NFC扫描启动器
         // 结果回调
@@ -86,13 +97,22 @@ public class PointsActivity extends AppCompatActivity {
         recyclerView = findViewById(R.id.rv_point_list);
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
 
+        loadingView = findViewById(R.id.layout_loading);
+        emptyView = findViewById(R.id.tv_empty);
+
         pointAdapter = new PointAdapter();
         pointAdapter.setOnItemClickListener(pointRecord -> {
             point = pointRecord.getPoint();
-
-            Intent intent = new Intent(this, NFCScanActivity.class);
-            nfcLauncher.launch(intent);
+            if (istest) {
+                // 测试模式：跳过 NFC 扫描直接进入录入页
+                openInspection();
+            } else {
+                Intent intent = new Intent(this, NFCScanActivity.class);
+                nfcLauncher.launch(intent);
+            }
         });
+        // adapter 只设置一次，后续刷新走 notifyDataSetChanged，保留 RecycledViewPool
+        recyclerView.setAdapter(pointAdapter);
     }
 
     @Override
@@ -102,25 +122,56 @@ public class PointsActivity extends AppCompatActivity {
         refresh();
     }
 
+    private void showLoading(boolean show) {
+        if (loadingView != null) {
+            loadingView.setVisibility(show ? View.VISIBLE : View.GONE);
+        }
+        if (show && emptyView != null) {
+            emptyView.setVisibility(View.GONE);
+        }
+    }
+
     private void refresh() {
         if (call != null) {
             call.cancel();
         }
+        if (lineInfo == null || lineInfo.getLine() == null) {
+            showLoading(false);
+            pointAdapter.setList(new ArrayList<>());
+            pointAdapter.notifyDataSetChanged();
+            if (emptyView != null) {
+                emptyView.setVisibility(View.VISIBLE);
+            }
+            return;
+        }
 
         var lineId = lineInfo.getLine().getId();
         var sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+        showLoading(true);
         call = NFCPatrolDao.instance().queryPointsInfoByLine(lineId, sdf.format(lineInfo.getTime()));
         call.enqueue(new ActivitySafeCallback<ArrayList<RecordInfo>>(this) {
             @Override
             protected void onSafeResponse(Activity activity, Call<ArrayList<RecordInfo>> call, ArrayList<RecordInfo> resp) {
                 var ls = resp;
-                if (ls == null || ls.isEmpty()) {
-                    Toast toast = Toast.makeText(activity, "当前路线未配置巡检点", Toast.LENGTH_SHORT);
-                    toast.setGravity(Gravity.CENTER, 0, 0);
-                    toast.show();
-                }
+                boolean isEmpty = (ls == null || ls.isEmpty());
                 pointAdapter.setList(ls);
-                recyclerView.setAdapter(pointAdapter);
+                pointAdapter.notifyDataSetChanged();
+                if (emptyView != null) {
+                    emptyView.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
+                }
+                showLoading(false);
+            }
+
+            @Override
+            protected void onSafeFailure(Activity activity, Call<ArrayList<RecordInfo>> call, Throwable t) {
+                // 主动取消（返回/连续刷新）不算失败，不要清掉加载态
+                if (call.isCanceled()) {
+                    return;
+                }
+                showLoading(false);
+                Toast toast = Toast.makeText(activity, "巡检点加载失败：" + (t.getMessage() == null ? "网络异常" : t.getMessage()), Toast.LENGTH_LONG);
+                toast.setGravity(Gravity.CENTER, 0, 0);
+                toast.show();
             }
         });
     }
@@ -128,37 +179,32 @@ public class PointsActivity extends AppCompatActivity {
     private boolean istest = false;
 
     private void handleNfcResult(ActivityResult result) {
-        if (!istest) {
-            if (result.getResultCode() == Activity.RESULT_OK) {
-                Intent data = result.getData();
-                if (data != null) {
-                    String rfId = data.getStringExtra("rfId");
-                    // rfId = "0461A41A647380"; // 0422D01A647381
+        if (result.getResultCode() == Activity.RESULT_OK) {
+            Intent data = result.getData();
+            if (data != null) {
+                String rfId = data.getStringExtra("rfId");
+                //rfId = "0461A41A647380"; // 0422D01A647381
 
-                    if (point != null) {
-                        if (!point.getRfid().equals(rfId)) {
-                            Toast toast = Toast.makeText(this, "请扫描选中巡检点的NFC标签", Toast.LENGTH_SHORT);
-                            toast.setGravity(Gravity.CENTER, 0, 0);
-                            toast.show();
-                        } else {
-                            Intent intent = new Intent(this, InspectionActivity.class);
-                            intent.putExtra("point", point);
-                            intent.putExtra("person", getIntent().getStringExtra("person"));
-                            intent.putExtra("deptId", getIntent().getStringExtra("deptId"));
-                            intent.putExtra("deptName", getIntent().getStringExtra("deptName"));
-                            startActivity(intent);
-                        }
+                if (point != null) {
+                    if (!point.getRfid().equals(rfId)) {
+                        Toast toast = Toast.makeText(this, "请扫描选中巡检点的NFC标签", Toast.LENGTH_SHORT);
+                        toast.setGravity(Gravity.CENTER, 0, 0);
+                        toast.show();
+                    } else {
+                        openInspection();
                     }
                 }
             }
-        } else {
-            Intent intent = new Intent(this, InspectionActivity.class);
-            intent.putExtra("point", point);
-            intent.putExtra("person", getIntent().getStringExtra("person"));
-            intent.putExtra("deptId", getIntent().getStringExtra("deptId"));
-            intent.putExtra("deptName", getIntent().getStringExtra("deptName"));
-            startActivity(intent);
         }
+    }
+
+    private void openInspection() {
+        Intent intent = new Intent(this, InspectionActivity.class);
+        intent.putExtra("point", point);
+        if (lineInfo != null && lineInfo.getLine() != null) {
+            intent.putExtra("lineName", lineInfo.getLine().getLinename());
+        }
+        startActivity(intent);
     }
 
     @Override

@@ -1,5 +1,6 @@
 package com.smlj.nfcpatrol.logic.activity;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.os.Build;
 import android.os.Bundle;
@@ -18,19 +19,21 @@ import android.widget.RadioGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.google.android.material.appbar.MaterialToolbar;
 import com.google.gson.Gson;
 import com.smlj.nfcpatrol.R;
 import com.smlj.nfcpatrol.core.network.ActivitySafeCallback;
 import com.smlj.nfcpatrol.core.network.PageSerializable;
+import com.smlj.nfcpatrol.logic.UserSession;
 import com.smlj.nfcpatrol.logic.network.NFCPatrol.TNFCPatrolPoint;
 import com.smlj.nfcpatrol.logic.network.NFCPatrol.TNFCPatrolPosition;
 import com.smlj.nfcpatrol.logic.network.NFCPatrol.api.NFCPatrolDao;
@@ -66,6 +69,9 @@ public class InspectionActivity extends AppCompatActivity {
 
     private String person;
     private String deptId;
+    private String lineName;
+    private TextView tvOperator;
+    private TextView tvProgress;
 
     /**
      * 当前页的位号列表（与 adapter 共享同一个实例，刷新时原地更新）
@@ -111,16 +117,28 @@ public class InspectionActivity extends AppCompatActivity {
      */
     private boolean drawerOffscreenReady;
 
+    @SuppressLint("SetTextI18n")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        EdgeToEdge.enable(this);
         setContentView(R.layout.activity_inspection);
 
+        // 页头渐变延伸到状态栏下方；抽屉头部同样让出状态栏高度
+        View header = findViewById(R.id.header);
+        final int headerTop = header.getPaddingTop();
+        View drawerHeader = findViewById(R.id.drawerHeader);
+        final int drawerHeaderTop = drawerHeader.getPaddingTop();
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
-            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            v.setPadding(bars.left, 0, bars.right, bars.bottom);
+            header.setPaddingRelative(header.getPaddingStart(), headerTop + bars.top,
+                    header.getPaddingEnd(), header.getPaddingBottom());
+            drawerHeader.setPaddingRelative(drawerHeader.getPaddingStart(), drawerHeaderTop + bars.top,
+                    drawerHeader.getPaddingEnd(), drawerHeader.getPaddingBottom());
             return insets;
         });
+        WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView()).setAppearanceLightStatusBars(false);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             point = getIntent().getSerializableExtra("point", TNFCPatrolPoint.class);
@@ -128,10 +146,11 @@ public class InspectionActivity extends AppCompatActivity {
             point = (TNFCPatrolPoint) getIntent().getSerializableExtra("point");
         }
 
-        person = getIntent().getStringExtra("person");
-        deptId = getIntent().getStringExtra("deptId");
+        person = UserSession.person(this);
+        deptId = UserSession.deptId(this);
+        lineName = getIntent().getStringExtra("lineName");
 
-        ((MaterialToolbar) findViewById(R.id.toolbar)).setSubtitle(point.getPointname());
+        initHeader();
 
         initList();
         initPager();
@@ -139,6 +158,41 @@ public class InspectionActivity extends AppCompatActivity {
         initOtherResize();
         initSubmit();
         initBackPressed();
+    }
+
+    /**
+     * 页头展示：巡检路线名/巡检点名，第二行 操作者：装置/班组/姓名。
+     */
+    @SuppressLint("SetTextI18n")
+    private void initHeader() {
+        TextView tvLineName = findViewById(R.id.tvLineName);
+        tvOperator = findViewById(R.id.tvOperator);
+        tvProgress = findViewById(R.id.tvProgress);
+
+        String pointName = point == null ? null : point.getPointname();
+        String placeholder = getString(R.string.insp_pos_name_placeholder);
+        tvLineName.setText(getString(R.string.insp_line_point,
+                TextUtils.isEmpty(lineName) ? placeholder : lineName,
+                TextUtils.isEmpty(pointName) ? placeholder : pointName));
+
+        String zzName = UserSession.zzName(this);
+        String deptName = UserSession.deptName(this);
+        if (TextUtils.isEmpty(zzName)) {
+            zzName = placeholder;
+        }
+        if (TextUtils.isEmpty(deptName)) {
+            deptName = placeholder;
+        }
+        String name = TextUtils.isEmpty(person) ? placeholder : person;
+        tvOperator.setText(getString(R.string.insp_operator_prefix, zzName + " / " + deptName + " / " + name));
+
+        updateProgress();
+    }
+
+    private void updateProgress() {
+        if (tvProgress != null) {
+            tvProgress.setText(getString(R.string.insp_progress, forms.size(), total));
+        }
     }
 
     // ==================== 列表 ====================
@@ -224,6 +278,7 @@ public class InspectionActivity extends AppCompatActivity {
                 // 序号由前端生成且跨页连续：第 N 页第一条的序号为 (N-1)*PAGE_SIZE + 1
                 adapter.setData(positions, forms, (requestPage - 1) * PAGE_SIZE);
                 updatePager();
+                updateProgress();
                 recyclerView.scrollToPosition(0);
 
                 if (positions.isEmpty()) {
@@ -495,6 +550,7 @@ public class InspectionActivity extends AppCompatActivity {
 
         forms.put(editing.getId(), form);
         adapter.notifyFormChanged(editing);
+        updateProgress();
 
         TNFCPatrolPosition saved = editing;
         closeDrawer();

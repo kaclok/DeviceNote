@@ -31,14 +31,6 @@ public class NFCPatrolDao {
         return api.queryPointsInfoByLine(lineid, queryBegin);
     }
 
-    public Call<Void> addRecord(String rfid, String person, String content, int errornum, String deptId) {
-        return api.addRecord(rfid, person, content, errornum, deptId);
-    }
-
-    public Call<Void> addRecord2(String rfid, String person, String deptId, String json) {
-        return api.addRecord2(rfid, person, deptId, json);
-    }
-
     public Call<Void> addRecord3(String rfid, String person, String deptId, String json) {
         return api.addRecord3(rfid, person, deptId, json);
     }

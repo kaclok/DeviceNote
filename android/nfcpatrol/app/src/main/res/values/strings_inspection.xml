@@ -1,25 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <!-- App bar -->
-    <string name="insp_title">NFC巡检录入</string>
-    <string name="insp_subtitle">B区-2号离心压缩机</string>
-
-    <!-- Inspection categories -->
-    <string name="insp_vibration">震动情况</string>
-    <string name="insp_temperature">温度情况</string>
-    <string name="insp_oil_level">油位情况</string>
-    <string name="insp_other">其他情况</string>
+    <!-- 页头 -->
+    <string name="insp_header_brand">NFC 智能巡检</string>
+    <string name="insp_line_point">%1$s / %2$s</string>
+    <string name="insp_operator_prefix">操作者：%1$s</string>
+    <string name="insp_progress">已录 %1$d / %2$d</string>
 
     <!-- Common -->
-    <string name="insp_check_hint">勾选表示存在异常</string>
-    <string name="insp_status_normal">正常</string>
-    <string name="insp_status_abnormal">异常</string>
     <string name="insp_submit">提交</string>
     <string name="insp_input_hint">输入...</string>
 
     <!-- ==================== 位号列表 ==================== -->
     <string name="insp_position_empty">暂无位号</string>
+    <string name="insp_section_positions">巡检位号</string>
     <string name="insp_pos_name_placeholder">—</string>
     <string name="insp_filled">已填写</string>
     <string name="insp_unfilled">未填写</string>

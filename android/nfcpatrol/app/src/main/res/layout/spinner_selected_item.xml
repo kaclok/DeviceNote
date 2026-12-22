@@ -2,7 +2,11 @@
 <TextView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/text1"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
+    android:layout_height="match_parent"
     android:gravity="center_vertical"
-    android:textColor="@android:color/black"
-    android:textSize="12sp" />
+    android:paddingStart="14dp"
+    android:paddingEnd="34dp"
+    android:singleLine="true"
+    android:ellipsize="end"
+    android:textColor="@color/text_primary"
+    android:textSize="15sp" />

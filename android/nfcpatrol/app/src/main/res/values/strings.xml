@@ -1,8 +1,21 @@
 <resources>
     <string name="app_name">NFC巡检</string>
 
-    <!-- Common -->
-    <string name="nfc_not_supported">NFC is NOT supported</string>
-    <string name="nfc_not_enabled">NFC is NOT enabled</string>
-    <string name="nfc_ready">NFC is READY</string>
+    <!-- 通用页头 -->
+    <string name="header_brand">NFC 智能巡检</string>
+    <string name="header_refresh">↻ 刷新</string>
+    <string name="empty_plan">当前班组无巡检计划\n稍后点击右上角刷新重试</string>
+    <string name="loading_points">正在加载巡检点…</string>
+    <string name="empty_points">当前路线未配置巡检点\n稍后点击右上角刷新重试</string>
+    <string name="line_meta">%1$s · %2$s · 共 %3$d 个巡检点</string>
+
+    <!-- 登录页 -->
+    <string name="login_title">NFC 智能巡检</string>
+    <string name="login_subtitle">设备巡检 · 安全高效</string>
+    <string name="login_label_name">姓名</string>
+    <string name="login_label_zz">装置</string>
+    <string name="login_label_dept">班组</string>
+    <string name="login_hint_name">请输入姓名</string>
+    <string name="login_btn">登 录</string>
+    <string name="login_footer">神木氯碱 · 数字化中心</string>
 </resources>

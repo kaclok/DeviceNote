@@ -18,11 +18,13 @@ import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.smlj.nfcpatrol.R;
 import com.smlj.nfcpatrol.core.utils.ListUtil;
 import com.smlj.nfcpatrol.logic.Const;
+import com.smlj.nfcpatrol.logic.UserSession;
 import com.smlj.nfcpatrol.logic.network.NFCPatrol.TNFCPatrolDept;
 
 import java.util.ArrayList;
@@ -45,11 +47,17 @@ public class LoginActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_login);
+        // 页头渐变延伸到状态栏下方，状态栏图标用浅色
+        View hero = findViewById(R.id.view_hero);
+        final int heroPaddingTop = hero.getPaddingTop();
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
+            v.setPadding(systemBars.left, 0, systemBars.right, systemBars.bottom);
+            hero.setPaddingRelative(hero.getPaddingStart(), heroPaddingTop + systemBars.top,
+                    hero.getPaddingEnd(), hero.getPaddingBottom());
             return insets;
         });
+        WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView()).setAppearanceLightStatusBars(false);
 
         prefs = getSharedPreferences(Const.prefsTag, MODE_PRIVATE);
 
@@ -169,22 +177,9 @@ public class LoginActivity extends AppCompatActivity {
                 return;
             }
 
-            prefs.edit().putString(Const.prefsTag_zzId, selectZZId).apply();
-            prefs.edit().putString(Const.prefsTag_zzName, selectZZName).apply();
-
-            prefs.edit().putString(Const.prefsTag_deptId, selectDeptId).apply();
-            prefs.edit().putString(Const.prefsTag_deptName, selectDeptName).apply();
-
-            prefs.edit().putString(Const.prefsTag_person, person).apply();
-
-            Intent intent = new Intent(this, MainActivity.class);
+            UserSession.save(this, selectZZId, selectZZName, selectDeptId, selectDeptName, person);
             Log.d(Const.prefsTag, "selectZZId:" + selectZZId + " selectZZName:" + selectZZName + " selectDeptId:" + selectDeptId + " selectDeptName:" + selectDeptName);
-            intent.putExtra("zzId", selectZZId);
-            intent.putExtra("zzName", selectZZName);
-            intent.putExtra("deptId", selectDeptId);
-            intent.putExtra("deptName", selectDeptName);
-            intent.putExtra("person", person);
-            startActivity(intent);
+            startActivity(new Intent(this, MainActivity.class));
         });
 
         var prefsTag_person = prefs.getString(Const.prefsTag_person, "");

@@ -6,6 +6,7 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.smlj.nfcpatrol.R;
@@ -48,10 +49,12 @@ public class PointAdapter extends RecyclerView.Adapter<PointAdapter.ViewHolder> 
         if(r != null) {
             holder.tv_status.setText("已完成");
             holder.tv_status.setBackgroundResource(R.drawable.bg_status_done);
+            holder.tv_status.setTextColor(ContextCompat.getColor(holder.itemView.getContext(), R.color.green_deep));
         }
         else {
             holder.tv_status.setText("待巡检");
             holder.tv_status.setBackgroundResource(R.drawable.bg_status_pending);
+            holder.tv_status.setTextColor(ContextCompat.getColor(holder.itemView.getContext(), R.color.amber_deep));
         }
 
         // item 点击（进入 NFC 扫描）

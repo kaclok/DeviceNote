@@ -8,14 +8,15 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginHorizontal="12dp"
-    android:layout_marginVertical="4dp"
+    android:layout_marginTop="4dp"
+    android:layout_marginBottom="4dp"
     android:clickable="true"
     android:focusable="true"
     android:foreground="?attr/selectableItemBackground"
-    app:cardBackgroundColor="@color/insp_surface"
-    app:cardCornerRadius="10dp"
-    app:strokeColor="@color/insp_border_tertiary"
+    app:cardBackgroundColor="@color/surface"
+    app:cardCornerRadius="14dp"
+    app:cardElevation="0dp"
+    app:strokeColor="@color/border_light"
     app:strokeWidth="1dp">
 
     <LinearLayout
@@ -23,19 +24,22 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="9dp">
+        android:paddingStart="12dp"
+        android:paddingTop="11dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="11dp">
 
         <!-- 序号：前端按分页连续生成，第 2 页接着第 1 页往下排 -->
         <TextView
             android:id="@+id/tvIndex"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_index_badge"
             android:gravity="center"
-            android:minWidth="20dp"
-            android:textColor="@color/insp_text_tertiary"
+            android:textColor="@color/brand_primary"
             android:textSize="12sp"
+            android:textStyle="bold"
             tools:text="12" />
 
         <!-- 位号 -->
@@ -46,7 +50,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:maxWidth="120dp"
-            android:textColor="@color/insp_text_primary"
+            android:textColor="@color/text_primary"
             android:textSize="14sp"
             android:textStyle="bold"
             tools:text="01-1-05" />
@@ -56,12 +60,12 @@
             android:id="@+id/tvPosName"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="10dp"
             android:layout_marginEnd="8dp"
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="@color/insp_text_tertiary"
+            android:textColor="@color/text_tertiary"
             android:textSize="12sp"
             tools:text="0m加药间" />
 
@@ -71,11 +75,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_status_idle"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="3dp"
+            android:paddingStart="9dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="9dp"
+            android:paddingBottom="4dp"
             android:text="@string/insp_unfilled"
-            android:textColor="@color/insp_text_tertiary"
-            android:textSize="10sp" />
+            android:textColor="@color/text_tertiary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
 
     </LinearLayout>
 

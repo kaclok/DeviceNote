@@ -3,14 +3,13 @@
     NFC 巡检录入主界面（按位号录入）
 
     结构:
-    ├─ AppBarLayout / MaterialToolbar     顶部标题
-    ├─ RecyclerView  rvPositions          位号列表，每项显示 位号 + 位号名称
+    ├─ header 渐变页头                    标题 + 路线名 + 巡检点 + 操作者 + 填写进度
+    ├─ 分区标题                            巡检位号
+    ├─ RecyclerView  rvPositions          位号列表，每项显示 序号 + 位号 + 位号名称 + 填写状态
+    ├─ pagerBar                           分页条
     ├─ MaterialButton btnSubmit           底部提交按钮（提交全部位号）
     ├─ View vScrim                        抽屉遮罩，点击关闭抽屉
     └─ LinearLayout drawerPanel           右侧半屏抽屉，录入单个位号的巡检数据
-
-    抽屉宽度由 app:layout_constraintWidth_percent 控制（当前 0.88，
-    想再宽/再窄改这个值即可，不需要动 Java 代码）。
 -->
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -18,27 +17,101 @@
     android:id="@+id/main"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/insp_bg_tertiary"
+    android:background="@color/app_bg"
     tools:context=".logic.activity.InspectionActivity">
 
-    <!-- ==================== 顶部 App Bar ==================== -->
-    <com.google.android.material.appbar.AppBarLayout
-        android:id="@+id/appBarLayout"
+    <!-- ==================== 顶部渐变页头 ==================== -->
+    <LinearLayout
+        android:id="@+id/header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/insp_surface"
+        android:background="@drawable/bg_header_hero"
+        android:orientation="vertical"
+        android:paddingStart="20dp"
+        android:paddingTop="16dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="20dp"
         app:layout_constraintTop_toTopOf="parent">
 
-        <com.google.android.material.appbar.MaterialToolbar
-            android:id="@+id/toolbar"
+        <TextView
             android:layout_width="match_parent"
-            android:layout_height="?attr/actionBarSize"
-            android:background="@color/insp_surface"
-            app:subtitle="@string/insp_subtitle"
-            app:subtitleTextColor="@color/insp_text_tertiary"
-            app:titleTextColor="@color/insp_text_primary" />
+            android:layout_height="wrap_content"
+            android:letterSpacing="0.08"
+            android:text="@string/insp_header_brand"
+            android:textColor="#BFE3D9"
+            android:textSize="12sp"
+            android:textStyle="bold" />
 
-    </com.google.android.material.appbar.AppBarLayout>
+        <!-- 巡检路线名 / 巡检点名 -->
+        <TextView
+            android:id="@+id/tvLineName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="@color/white"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            tools:text="乙炔一线（2h）/ 一线乙炔发生清净" />
+
+        <!-- 操作者：装置 / 班组 / 姓名 -->
+        <TextView
+            android:id="@+id/tvOperator"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#CFE9E1"
+            android:textSize="12sp"
+            tools:text="操作者：乙炔 / 乙炔一班 / 石升委" />
+
+    </LinearLayout>
+
+    <!-- ==================== 分区标题 ==================== -->
+    <LinearLayout
+        android:id="@+id/sectionRow"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="20dp"
+        android:layout_marginTop="14dp"
+        android:layout_marginEnd="20dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/header">
+
+        <View
+            android:layout_width="3dp"
+            android:layout_height="14dp"
+            android:background="@drawable/bg_accent_bar" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:text="@string/insp_section_positions"
+            android:textColor="@color/text_primary"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvProgress"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_status_idle"
+            android:paddingStart="10dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="4dp"
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            tools:text="已录 3 / 12" />
+    </LinearLayout>
 
     <!-- ==================== 位号列表 ==================== -->
     <androidx.recyclerview.widget.RecyclerView
@@ -46,35 +119,45 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:clipToPadding="false"
-        android:paddingTop="4dp"
-        android:paddingBottom="8dp"
+        android:paddingStart="14dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="6dp"
         app:layout_constraintBottom_toTopOf="@id/pagerBar"
-        app:layout_constraintTop_toBottomOf="@id/appBarLayout" />
+        app:layout_constraintTop_toBottomOf="@id/sectionRow" />
 
-    <!-- ==================== 分页条 ==================== -->
+    <!-- ==================== 分页条（与圆形提交按钮同一行，右侧留出间距） ==================== -->
     <LinearLayout
         android:id="@+id/pagerBar"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:background="@color/insp_surface"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:background="@drawable/bg_pager_bar"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="4dp"
-        app:layout_constraintBottom_toTopOf="@id/btnSubmit">
+        android:padding="6dp"
+        app:layout_constraintBottom_toBottomOf="@id/btnSubmit"
+        app:layout_constraintEnd_toStartOf="@id/btnSubmit"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="@id/btnSubmit">
 
         <TextView
             android:id="@+id/btnPrevPage"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="?attr/selectableItemBackground"
+            android:background="@drawable/bg_pager_btn"
             android:clickable="true"
             android:focusable="true"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="6dp"
+            android:gravity="center"
+            android:paddingStart="10dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="8dp"
             android:text="@string/insp_page_prev"
-            android:textColor="@color/insp_text_secondary"
-            android:textSize="12sp" />
+            android:textColor="@color/brand_primary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tvPageInfo"
@@ -82,38 +165,49 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:gravity="center"
-            android:textColor="@color/insp_text_tertiary"
-            android:textSize="12sp"
+            android:maxLines="1"
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp"
             tools:text="1 / 3 · 共 12 条" />
 
         <TextView
             android:id="@+id/btnNextPage"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="?attr/selectableItemBackground"
+            android:background="@drawable/bg_pager_btn"
             android:clickable="true"
             android:focusable="true"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="6dp"
+            android:gravity="center"
+            android:paddingStart="10dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="8dp"
             android:text="@string/insp_page_next"
-            android:textColor="@color/insp_text_secondary"
-            android:textSize="12sp" />
+            android:textColor="@color/brand_primary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
 
     </LinearLayout>
 
-    <!-- ==================== 底部提交按钮 ==================== -->
+    <!-- ==================== 底部圆形提交按钮（靠右） ==================== -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnSubmit"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginBottom="12dp"
-        android:paddingVertical="12dp"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="14dp"
+        android:padding="0dp"
         android:text="@string/insp_submit"
-        android:textSize="14sp"
-        app:backgroundTint="@color/insp_teal_600"
-        app:cornerRadius="8dp"
-        app:layout_constraintBottom_toBottomOf="parent" />
+        android:textColor="@color/white"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        app:backgroundTint="@color/brand_primary"
+        app:cornerRadius="28dp"
+        app:elevation="3dp"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
 
     <!-- ==================== 抽屉遮罩 ==================== -->
     <View
@@ -129,13 +223,13 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <!-- ==================== 右侧半屏抽屉 ==================== -->
+    <!-- ==================== 右侧抽屉 ==================== -->
     <!-- visibility=invisible：参与测量但不绘制，便于拿到真实宽度做滑动动画 -->
     <LinearLayout
         android:id="@+id/drawerPanel"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:background="@color/insp_surface"
+        android:background="@drawable/bg_drawer"
         android:elevation="16dp"
         android:orientation="vertical"
         android:visibility="invisible"
@@ -148,14 +242,15 @@
 
         <!-- 抽屉头部 -->
         <LinearLayout
+            android:id="@+id/drawerHeader"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="12dp"
-            android:paddingTop="10dp"
-            android:paddingEnd="6dp"
-            android:paddingBottom="10dp">
+            android:paddingStart="16dp"
+            android:paddingTop="16dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="14dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -169,8 +264,8 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:textColor="@color/insp_text_primary"
-                    android:textSize="13sp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="17sp"
                     android:textStyle="bold"
                     tools:text="01-1-05" />
 
@@ -178,34 +273,34 @@
                     android:id="@+id/tvDrawerPosName"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
+                    android:layout_marginTop="3dp"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:textColor="@color/insp_text_tertiary"
-                    android:textSize="11sp"
+                    android:textColor="@color/text_tertiary"
+                    android:textSize="12sp"
                     tools:text="0m加药间" />
 
             </LinearLayout>
 
             <TextView
                 android:id="@+id/btnCloseDrawer"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:background="@drawable/bg_close_btn"
                 android:clickable="true"
                 android:contentDescription="@string/insp_close"
                 android:focusable="true"
-                android:padding="8dp"
+                android:gravity="center"
                 android:text="✕"
-                android:textColor="@color/insp_text_tertiary"
-                android:textSize="15sp" />
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
 
         </LinearLayout>
 
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:background="@color/insp_border_light" />
+            android:background="@color/border_light" />
 
         <!-- 抽屉表单（可滚动） -->
         <androidx.core.widget.NestedScrollView
@@ -218,19 +313,22 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:paddingHorizontal="12dp"
-                android:paddingTop="12dp"
+                android:paddingStart="14dp"
+                android:paddingTop="14dp"
+                android:paddingEnd="14dp"
                 android:paddingBottom="8dp">
 
                 <!-- ===== 振动 (必填, mm/s) ===== -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:background="@drawable/bg_form_row"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:orientation="horizontal"
+                    android:padding="12dp">
 
                     <LinearLayout
-                        android:layout_width="92dp"
+                        android:layout_width="96dp"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
@@ -239,8 +337,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/insp_form_vibration"
-                            android:textColor="@color/insp_text_primary"
-                            android:textSize="12sp"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp"
                             android:textStyle="bold" />
 
                         <TextView
@@ -257,7 +355,7 @@
                     <EditText
                         android:id="@+id/etVibration"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="42dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_input_outline"
                         android:gravity="center_vertical"
@@ -265,17 +363,18 @@
                         android:importantForAutofill="no"
                         android:inputType="numberDecimal"
                         android:maxLines="1"
-                        android:paddingHorizontal="8dp"
-                        android:textColor="@color/insp_text_primary"
-                        android:textColorHint="@color/insp_text_tertiary"
-                        android:textSize="13sp" />
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_tertiary"
+                        android:textSize="14sp" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="6dp"
                         android:text="@string/insp_unit_mm_s"
-                        android:textColor="@color/insp_text_tertiary"
+                        android:textColor="@color/text_tertiary"
                         android:textSize="11sp" />
 
                 </LinearLayout>
@@ -285,11 +384,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_form_row"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:orientation="horizontal"
+                    android:padding="12dp">
 
                     <LinearLayout
-                        android:layout_width="92dp"
+                        android:layout_width="96dp"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
@@ -298,8 +399,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/insp_form_temperature"
-                            android:textColor="@color/insp_text_primary"
-                            android:textSize="12sp"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp"
                             android:textStyle="bold" />
 
                         <TextView
@@ -316,7 +417,7 @@
                     <EditText
                         android:id="@+id/etTemperature"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="42dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_input_outline"
                         android:gravity="center_vertical"
@@ -324,17 +425,18 @@
                         android:importantForAutofill="no"
                         android:inputType="numberDecimal"
                         android:maxLines="1"
-                        android:paddingHorizontal="8dp"
-                        android:textColor="@color/insp_text_primary"
-                        android:textColorHint="@color/insp_text_tertiary"
-                        android:textSize="13sp" />
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_tertiary"
+                        android:textSize="14sp" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="6dp"
                         android:text="@string/insp_unit_celsius"
-                        android:textColor="@color/insp_text_tertiary"
+                        android:textColor="@color/text_tertiary"
                         android:textSize="11sp" />
 
                 </LinearLayout>
@@ -343,12 +445,17 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_form_row"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:orientation="horizontal"
+                    android:paddingStart="12dp"
+                    android:paddingTop="4dp"
+                    android:paddingEnd="12dp"
+                    android:paddingBottom="4dp">
 
                     <LinearLayout
-                        android:layout_width="92dp"
+                        android:layout_width="96dp"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
@@ -357,8 +464,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/insp_form_oil_normal"
-                            android:textColor="@color/insp_text_primary"
-                            android:textSize="12sp"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp"
                             android:textStyle="bold" />
 
                         <TextView
@@ -383,25 +490,27 @@
                             android:id="@+id/rbOilNormalYes"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:buttonTint="@color/insp_teal_600"
+                            android:buttonTint="@color/brand_primary"
                             android:minWidth="0dp"
                             android:minHeight="0dp"
-                            android:paddingEnd="8dp"
+                            android:paddingStart="0dp"
+                            android:paddingEnd="16dp"
                             android:text="@string/insp_yes"
-                            android:textColor="@color/insp_text_secondary"
-                            android:textSize="12sp" />
+                            android:textColor="@color/text_secondary"
+                            android:textSize="13sp" />
 
                         <RadioButton
                             android:id="@+id/rbOilNormalNo"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:buttonTint="@color/insp_teal_600"
+                            android:buttonTint="@color/brand_primary"
                             android:minWidth="0dp"
                             android:minHeight="0dp"
+                            android:paddingStart="0dp"
                             android:paddingEnd="8dp"
                             android:text="@string/insp_no"
-                            android:textColor="@color/insp_text_secondary"
-                            android:textSize="12sp" />
+                            android:textColor="@color/text_secondary"
+                            android:textSize="13sp" />
 
                     </RadioGroup>
 
@@ -411,12 +520,17 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_form_row"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:orientation="horizontal"
+                    android:paddingStart="12dp"
+                    android:paddingTop="4dp"
+                    android:paddingEnd="12dp"
+                    android:paddingBottom="4dp">
 
                     <LinearLayout
-                        android:layout_width="92dp"
+                        android:layout_width="96dp"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
@@ -425,8 +539,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/insp_form_abnormal_noise"
-                            android:textColor="@color/insp_text_primary"
-                            android:textSize="12sp"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp"
                             android:textStyle="bold" />
 
                         <TextView
@@ -451,25 +565,27 @@
                             android:id="@+id/rbNoiseYes"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:buttonTint="@color/insp_teal_600"
+                            android:buttonTint="@color/brand_primary"
                             android:minWidth="0dp"
                             android:minHeight="0dp"
-                            android:paddingEnd="8dp"
+                            android:paddingStart="0dp"
+                            android:paddingEnd="16dp"
                             android:text="@string/insp_yes"
-                            android:textColor="@color/insp_text_secondary"
-                            android:textSize="12sp" />
+                            android:textColor="@color/text_secondary"
+                            android:textSize="13sp" />
 
                         <RadioButton
                             android:id="@+id/rbNoiseNo"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:buttonTint="@color/insp_teal_600"
+                            android:buttonTint="@color/brand_primary"
                             android:minWidth="0dp"
                             android:minHeight="0dp"
+                            android:paddingStart="0dp"
                             android:paddingEnd="8dp"
                             android:text="@string/insp_no"
-                            android:textColor="@color/insp_text_secondary"
-                            android:textSize="12sp" />
+                            android:textColor="@color/text_secondary"
+                            android:textSize="13sp" />
 
                     </RadioGroup>
 
@@ -479,12 +595,17 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_form_row"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:orientation="horizontal"
+                    android:paddingStart="12dp"
+                    android:paddingTop="4dp"
+                    android:paddingEnd="12dp"
+                    android:paddingBottom="4dp">
 
                     <LinearLayout
-                        android:layout_width="92dp"
+                        android:layout_width="96dp"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
@@ -493,8 +614,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/insp_form_missing_point"
-                            android:textColor="@color/insp_text_primary"
-                            android:textSize="12sp"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp"
                             android:textStyle="bold" />
 
                         <TextView
@@ -519,25 +640,27 @@
                             android:id="@+id/rbLeakYes"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:buttonTint="@color/insp_teal_600"
+                            android:buttonTint="@color/brand_primary"
                             android:minWidth="0dp"
                             android:minHeight="0dp"
-                            android:paddingEnd="8dp"
+                            android:paddingStart="0dp"
+                            android:paddingEnd="16dp"
                             android:text="@string/insp_yes"
-                            android:textColor="@color/insp_text_secondary"
-                            android:textSize="12sp" />
+                            android:textColor="@color/text_secondary"
+                            android:textSize="13sp" />
 
                         <RadioButton
                             android:id="@+id/rbLeakNo"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:buttonTint="@color/insp_teal_600"
+                            android:buttonTint="@color/brand_primary"
                             android:minWidth="0dp"
                             android:minHeight="0dp"
+                            android:paddingStart="0dp"
                             android:paddingEnd="8dp"
                             android:text="@string/insp_no"
-                            android:textColor="@color/insp_text_secondary"
-                            android:textSize="12sp" />
+                            android:textColor="@color/text_secondary"
+                            android:textSize="13sp" />
 
                     </RadioGroup>
 
@@ -547,7 +670,7 @@
                 <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
+                    android:layout_marginTop="16dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
@@ -555,17 +678,17 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/insp_form_other"
-                        android:textColor="@color/insp_text_primary"
-                        android:textSize="12sp"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
+                        android:layout_marginStart="6dp"
                         android:text="@string/insp_optional"
-                        android:textColor="@color/insp_text_tertiary"
-                        android:textSize="10sp" />
+                        android:textColor="@color/text_tertiary"
+                        android:textSize="11sp" />
 
                 </LinearLayout>
 
@@ -573,35 +696,34 @@
                     android:id="@+id/etOther"
                     android:layout_width="match_parent"
                     android:layout_height="96dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="8dp"
                     android:background="@drawable/bg_input_outline"
                     android:gravity="top|start"
                     android:hint="@string/insp_hint_other"
                     android:importantForAutofill="no"
                     android:inputType="textMultiLine|textCapSentences"
-                    android:padding="8dp"
+                    android:padding="12dp"
                     android:scrollbars="vertical"
-                    android:textColor="@color/insp_text_primary"
-                    android:textColorHint="@color/insp_text_tertiary"
-                    android:textSize="13sp" />
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_tertiary"
+                    android:textSize="14sp" />
 
                 <!-- 拖拽手柄：上下拖动可调整上方多行文本框的高度 -->
                 <LinearLayout
                     android:id="@+id/vResizeHandle"
                     android:layout_width="match_parent"
-                    android:layout_height="22dp"
+                    android:layout_height="26dp"
                     android:clickable="true"
                     android:contentDescription="@string/insp_drag_hint"
                     android:gravity="center"
                     android:orientation="vertical">
 
                     <View
-                        android:layout_width="40dp"
+                        android:layout_width="44dp"
                         android:layout_height="4dp"
                         android:background="@drawable/bg_drag_handle" />
 
                 </LinearLayout>
-
 
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
@@ -609,21 +731,26 @@
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:background="@color/insp_border_light" />
+            android:background="@color/border_light" />
 
-        <!-- 抽屉底部提交按钮（与主界面提交按钮同款布局） -->
+        <!-- 抽屉底部确定按钮 -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSaveForm"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="12dp"
-            android:layout_marginTop="10dp"
-            android:layout_marginBottom="10dp"
-            android:paddingVertical="12dp"
+            android:layout_height="50dp"
+            android:layout_marginStart="14dp"
+            android:layout_marginTop="12dp"
+            android:layout_marginEnd="14dp"
+            android:layout_marginBottom="12dp"
             android:text="@string/insp_form_confirm"
-            android:textSize="14sp"
-            app:backgroundTint="@color/insp_teal_600"
-            app:cornerRadius="8dp" />
+            android:textColor="@color/white"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            app:backgroundTint="@color/brand_primary"
+            app:cornerRadius="14dp"
+            app:elevation="0dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp" />
 
     </LinearLayout>
 

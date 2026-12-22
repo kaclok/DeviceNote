@@ -1,21 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <!-- Backgrounds -->
-    <color name="insp_bg_tertiary">#F1EFE8</color>
-    <color name="insp_surface">#FFFFFF</color>
+    <!-- ===== 品牌色（与桌面图标渐变一致） ===== -->
+    <color name="brand_primary">#0F6E56</color>
+    <color name="brand_primary_light">#157663</color>
+    <color name="brand_primary_dark">#0B5343</color>
+    <color name="brand_primary_deep">#063F35</color>
+    <color name="brand_accent">#2BB894</color>
+    <color name="brand_soft">#E7F3EF</color>
 
-    <!-- Text -->
-    <color name="insp_text_primary">#2C2C2A</color>
-    <color name="insp_text_secondary">#444441</color>
-    <color name="insp_text_tertiary">#888780</color>
+    <!-- ===== 中性色 ===== -->
+    <color name="app_bg">#F2F6F4</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="text_primary">#16201D</color>
+    <color name="text_secondary">#4E5F5A</color>
+    <color name="text_tertiary">#8A9B96</color>
+    <color name="border_light">#E6EEEA</color>
+    <color name="border_input">#D9E5E0</color>
+    <color name="field_soft">#F5F8F7</color>
 
-    <!-- Borders -->
-    <color name="insp_border_tertiary">#D3D1C7</color>
-    <color name="insp_border_light">#F1EFE8</color>
+    <!-- ===== 状态色 ===== -->
+    <color name="green_soft">#E3F3EC</color>
+    <color name="green_deep">#0F6E56</color>
+    <color name="amber_soft">#FFF3E3</color>
+    <color name="amber_deep">#B25E00</color>
+    <color name="blue_soft">#E8F1FD</color>
+    <color name="blue_deep">#1F6FEB</color>
+    <color name="red_soft">#FCEBEB</color>
+    <color name="red_deep">#B42318</color>
+
+    <!-- ===== 以下为巡检页原有命名，统一映射到上面的色板 ===== -->
+    <color name="insp_bg_tertiary">@color/app_bg</color>
+    <color name="insp_surface">@color/surface</color>
+
+    <color name="insp_text_primary">@color/text_primary</color>
+    <color name="insp_text_secondary">@color/text_secondary</color>
+    <color name="insp_text_tertiary">@color/text_tertiary</color>
+
+    <color name="insp_border_tertiary">@color/border_input</color>
+    <color name="insp_border_light">@color/border_light</color>
 
     <!-- Teal (checkbox / submit button) -->
-    <color name="insp_teal_600">#0F6E56</color>
+    <color name="insp_teal_600">@color/brand_primary</color>
 
     <!-- Blue (vibration dot) -->
     <color name="insp_blue_400">#378ADD</color>
@@ -30,12 +56,12 @@
     <color name="insp_gray_600">#5F5E5A</color>
 
     <!-- Green (status normal) -->
-    <color name="insp_green_50">#EAF3DE</color>
-    <color name="insp_green_800">#3B6D11</color>
+    <color name="insp_green_50">@color/green_soft</color>
+    <color name="insp_green_800">@color/brand_primary_dark</color>
 
     <!-- Red (status abnormal) -->
-    <color name="insp_red_50">#FCEBEB</color>
-    <color name="insp_red_800">#A32D2D</color>
+    <color name="insp_red_50">@color/red_soft</color>
+    <color name="insp_red_800">@color/red_deep</color>
 
     <!-- 抽屉遮罩 -->
     <color name="insp_scrim">#66000000</color>

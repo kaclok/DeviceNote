@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -25,6 +26,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.smlj.nfcpatrol.R;
 import com.smlj.nfcpatrol.core.network.ActivitySafeCallback;
 import com.smlj.nfcpatrol.core.network.PageSerializable;
+import com.smlj.nfcpatrol.logic.UserSession;
 import com.smlj.nfcpatrol.logic.network.NFCPatrol.LineInfo;
 import com.smlj.nfcpatrol.logic.network.NFCPatrol.TNFCPatrolPoint;
 import com.smlj.nfcpatrol.logic.network.NFCPatrol.api.NFCPatrolDao;
@@ -51,11 +53,17 @@ public class MainActivity extends AppCompatActivity implements LineAdapter.OnIte
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_main);
+        // 页头渐变延伸到状态栏下方，状态栏图标用浅色
+        View header = findViewById(R.id.header);
+        final int headerPaddingTop = header.getPaddingTop();
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
+            v.setPadding(systemBars.left, 0, systemBars.right, systemBars.bottom);
+            header.setPaddingRelative(header.getPaddingStart(), headerPaddingTop + systemBars.top,
+                    header.getPaddingEnd(), header.getPaddingBottom());
             return insets;
         });
+        WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView()).setAppearanceLightStatusBars(false);
 
         // 获取手机上webview的版本
         // 此API要求Android 7.0（API 24）及以上
@@ -73,22 +81,12 @@ public class MainActivity extends AppCompatActivity implements LineAdapter.OnIte
 
         nfcLauncher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), this::handleNfcResult);
 
-        selectedZzId = getIntent().getStringExtra("zzId");
-        var zzName = getIntent().getStringExtra("zzName");
-        var deptName = getIntent().getStringExtra("deptName");
-        var person = getIntent().getStringExtra("person");
-
+        selectedZzId = UserSession.zzId(this);
         var btnWebview = findViewById(R.id.btn_webview);
-        btnWebview.setOnClickListener(v -> {
-            /*String url = "http://117.36.227.42:4177/pages/ai_entry/index.html";
-            Intent intent = new Intent(this, WebViewActivity.class);
-            intent.putExtra("url", url);
-            startActivity(intent);*/
-            Refresh(selectedZzId);
-        });
+        btnWebview.setOnClickListener(v -> Refresh(selectedZzId));
 
         TextView tv_title = findViewById(R.id.tv_title);
-        tv_title.setText(zzName + " / " + deptName + " / " + person);
+        tv_title.setText(UserSession.displayPath(this));
 
         recyclerView = findViewById(R.id.rv_line_list);
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
@@ -169,9 +167,6 @@ public class MainActivity extends AppCompatActivity implements LineAdapter.OnIte
         } else {
             Intent intent = new Intent(this, PointsActivity.class);
             intent.putExtra("line", line);
-            intent.putExtra("person", getIntent().getStringExtra("person"));
-            intent.putExtra("deptId", getIntent().getStringExtra("deptId"));
-            intent.putExtra("deptName", getIntent().getStringExtra("deptName"));
             // 从位号页返回后已巡检数可能变化，标记一次刷新
             needRefresh = true;
             startActivity(intent);
@@ -210,9 +205,9 @@ public class MainActivity extends AppCompatActivity implements LineAdapter.OnIte
                             } else {
                                 Intent intent = new Intent(activity, InspectionActivity.class);
                                 intent.putExtra("point", point);
-                                intent.putExtra("person", getIntent().getStringExtra("person"));
-                                intent.putExtra("deptId", getIntent().getStringExtra("deptId"));
-                                intent.putExtra("deptName", getIntent().getStringExtra("deptName"));
+                                if (selectedLine != null && selectedLine.getLine() != null) {
+                                    intent.putExtra("lineName", selectedLine.getLine().getLinename());
+                                }
                                 // 巡检提交后返回，需要刷新已巡检数
                                 needRefresh = true;
                                 startActivity(intent);
