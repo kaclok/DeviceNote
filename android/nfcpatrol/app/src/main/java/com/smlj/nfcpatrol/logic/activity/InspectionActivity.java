@@ -202,7 +202,7 @@ public class InspectionActivity extends AppCompatActivity {
         }
 
         String rfid = point.getRfid();
-        rfid = "044AA61A647380"; // TODO 调试用固定 rfid，联调完成后删除这一行
+        // rfid = "044AA61A647380"; // TODO 调试用固定 rfid，联调完成后删除这一行
 
         final int requestPage = Math.max(1, page);
 

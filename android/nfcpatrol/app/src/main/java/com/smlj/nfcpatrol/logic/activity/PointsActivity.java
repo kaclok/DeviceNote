@@ -133,7 +133,7 @@ public class PointsActivity extends AppCompatActivity {
                 Intent data = result.getData();
                 if (data != null) {
                     String rfId = data.getStringExtra("rfId");
-                    // rfId = "044AA61A647380";
+                    // rfId = "0461A41A647380"; // 0422D01A647381
 
                     if (point != null) {
                         if (!point.getRfid().equals(rfId)) {
