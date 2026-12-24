@@ -1,0 +1,87 @@
+spring:
+  config:
+    activate:
+      on-profile: dev
+
+  boot:
+    admin:
+      client:
+        # sba服务器的地址
+        url: http://host.docker.internal:8100/sba
+        instance:
+          # sba客户端的地址
+          service-base-url: http://host.docker.internal:${server.port}
+
+  mvc:
+    log-request-details: true # 接口请求显示具体参数信息: https://mp.weixin.qq.com/s/GTE9U0qnF2Ezuq0HjINwHg
+
+  datasource:
+    dynamic:
+      primary: main #设置默认的数据源或者数据源组,默认值即为master
+      strict: false #严格匹配数据源,默认false. true未匹配到指定数据源时抛异常,false使用默认数据源
+      datasource:
+        main:
+          # Docker从容器中项目如何访问到宿主机MYSQL https://blog.csdn.net/jcmj123456/article/details/131692252
+          # jdbc:postgresql://host.docker.internal:5432/device-note 为什么这种方式链接失败？
+          url: jdbc:postgresql://10.8.54.24:5432/nfcpatrol
+          username: postgres
+          password: root
+          driver-class-name: org.postgresql.Driver
+        # 组织架构库（PostgreSQL，public 模式）：t_org + t_org_version 版本 + t_user / t_user_org
+        org:
+          url: jdbc:postgresql://10.8.54.24:5432/org
+          username: postgres
+          password: root
+          driver-class-name: org.postgresql.Driver
+
+#  data:
+#    redis:  # Redis
+#      host: localhost
+#      port: 6379
+
+  data:
+    mongodb:
+      host: localhost
+      port: 27017
+      database: lp
+
+server:
+  port: 7096
+
+minio: # https://mp.weixin.qq.com/s/ptlGsr0OJZ1g4ehY-MUEdA
+  config:
+    url: http://host.docker.internal:9000 # ip地址 webUI地址：http://host.docker.internal:4833
+    accessKey: admin # 账号
+    secretKey: cxm208512 # 密码
+    secure: false # 如果是true，则用的是https而不是http,默认值是true
+    bucketName: "device-note"  # 桶的名字 相当于文件夹
+
+logging:
+  level:
+    # root: debug # 指定日志级别 把springboot的所有日志修改成为debug
+    web: trace # 打印servlet相关的信息
+    com.alibaba.druid.pool.DruidDataSource: false
+    com.smlj.nfcpatrol: trace  # 打印sql查询语句
+    # MyBatis 的 SQL/参数不走 org.apache.ibatis，而是走 mapper 接口(=XML namespace)的 logger，DEBUG 级输出：
+    #   ==>  Preparing: select ... from t_contract where ...
+    #   ==> Parameters: 1030016(String), false(Boolean)
+    #   <==      Total: 6
+    com.smlj.nfcpatrol.logic.o.vo.table.dao: debug
+    com.smlj.nfcpatrol.core.o.vo.table.dao: debug
+
+# 参考开源yudao项目
+# https://springdoc.org/#properties
+# https://github.com/swagger-api/swagger-ui
+# https://springdoc.cn/spring-rest-openapi-documentation/
+springdoc:
+  api-docs:
+    enabled: true
+    path: /v3/api-docs # 如何访问api: http://localhost:8092/v3/api-docs
+    version: OPENAPI_3_1
+  swagger-ui:
+    enabled: true
+    path: /swagger-ui
+  default-flat-param-object: true # 参见 https://doc.xiaominfo.com/docs/faq/v4/knife4j-parameterobject-flat-param 文档
+
+smlj-x:
+  clearWhenServerOn: false

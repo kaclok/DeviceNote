@@ -1,0 +1,13 @@
+package com.smlj.nfcpatrol.core.o.converter;
+
+import cn.hutool.json.JSONUtil;
+import com.smlj.nfcpatrol.core.o.dto.KV;
+import org.springframework.core.convert.converter.Converter;
+
+public class StringToKV<K, V> implements Converter<String, KV<K, V>> {
+    @Override
+    public KV<K, V> convert(String source) {
+        var r = JSONUtil.toBean(source, KV.class);
+        return r;
+    }
+}
