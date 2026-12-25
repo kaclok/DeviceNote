@@ -16,13 +16,12 @@ public class TNFCPatrolPoint implements Serializable {
 
     private String rfid;
     private String pointname;
-    private String pointnum;
+    private String pointpos;
     private String pointaddr;
-
-    private Date createtime;
 
     // 冗余设计
     private Integer lineid; // 路线id
-    private String linenum;
+    private Integer scancount;
+    private Boolean is_static;
 }
 

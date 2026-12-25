@@ -11,25 +11,12 @@ import java.util.ArrayList;
 @Mapper
 @Repository
 public interface TNFCPatrolLineDao {
-    int insert(@Param("item") TNFCPatrolLine item);
+    ArrayList<TNFCPatrolLine> queryAll(@Param("queryByName") String queryByName,
+                                       @Param("zzid") String zzid);
 
-    int delete(@Param("id") int id);
+    ArrayList<TNFCPatrolPoint> queryPointsByLine(@Param("lineid") int lineid);
 
-    int nullLineId(@Param("id") int id);
-
-    int updateBase(@Param("item") TNFCPatrolLine item);
-
-    int updatePoints(@Param("id") int id, @Param("pointIds") ArrayList<String> pointIds);
-
-    ArrayList<TNFCPatrolLine> queryAll(@Param("queryByNum") String queryByNum,
-                                       @Param("queryByName") String queryByName,
-                                       @Param("queryByDeptIdArray") ArrayList<String> queryByDeptIdArray);
-
-    ArrayList<TNFCPatrolPoint> queryPointsByLine(@Param("id") int id);
-
-    ArrayList<TNFCPatrolPoint> queryRelativedPoints(@Param("id") int id);
-
-    TNFCPatrolLine queryById(@Param("id") int id);
+    TNFCPatrolLine queryById(@Param("lineid") int lineid);
 
     ArrayList<TNFCPatrolLine> queryByZzId(@Param("zzid") String zzid);
 }

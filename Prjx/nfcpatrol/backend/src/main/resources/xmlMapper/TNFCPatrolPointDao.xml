@@ -1,99 +1,170 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<!-- mapper namespace作用是：代码和xml进行关联 -->
-<!-- https://blog.csdn.net/xu962336414/article/details/105624371 -->
 <mapper namespace="com.smlj.nfcpatrol.logic.o.vo.table.dao.TNFCPatrolPointDao">
     <select id="queryAll" resultType="com.smlj.nfcpatrol.logic.o.vo.table.entity.TNFCPatrolPoint">
-        select * from nfcpatrol.t_nfcpatrol_point_1
-        where deleted = false
-        <if test="queryByNum != null and queryByNum != ''">
-            and pointnum LIKE CONCAT('%', #{queryByNum}, '%')
-        </if>
+        SELECT rfid, pointname, pointpos, pointaddr, lineid, scancount, is_static
+        FROM public.t_nfcpatrol_point
+        WHERE is_deleted = FALSE
         <if test="queryByName != null and queryByName != ''">
-            and pointname LIKE CONCAT('%', #{queryByName}, '%')
+            AND pointname ILIKE CONCAT('%', #{queryByName}, '%')
         </if>
         <if test="queryByRfId != null and queryByRfId != ''">
-            and rfid LIKE CONCAT('%', #{queryByRfId}, '%')
+            AND rfid ILIKE CONCAT('%', #{queryByRfId}, '%')
         </if>
-        order by createtime
-    </select>
-
-    <select id="queryUnused" resultType="com.smlj.nfcpatrol.logic.o.vo.table.entity.TNFCPatrolPoint">
-        select * from nfcpatrol.t_nfcpatrol_point_1
-        where deleted = false and lineid is null
-        <if test="queryByNum != null and queryByNum != ''">
-            and pointnum LIKE CONCAT('%', #{queryByNum}, '%')
+        <if test="lineid != null">
+            AND lineid = #{lineid}
         </if>
-        <if test="queryByName != null and queryByName != ''">
-            and pointname LIKE CONCAT('%', #{queryByName}, '%')
-        </if>
-        <if test="queryByRfId != null and queryByRfId != ''">
-            and rfid LIKE CONCAT('%', #{queryByRfId}, '%')
-        </if>
-        order by createtime
+        ORDER BY lineid, rfid
     </select>
 
     <select id="queryById" resultType="com.smlj.nfcpatrol.logic.o.vo.table.entity.TNFCPatrolPoint">
-        select * from nfcpatrol.t_nfcpatrol_point_1
-        where rfid = #{id} and deleted = FALSE
+        SELECT rfid, pointname, pointpos, pointaddr, lineid, scancount, is_static
+        FROM public.t_nfcpatrol_point
+        WHERE rfid = #{rfid} AND is_deleted = FALSE
     </select>
-
-    <update id="deleteFromLine">
-        UPDATE nfcpatrol.t_nfcpatrol_line_1
-        SET pointids = ARRAY_REMOVE (pointids, #{rfid})
-        WHERE
-        id = (SELECT lineid FROM nfcpatrol.t_nfcpatrol_point_1 WHERE rfid = #{rfid});
-    </update>
-
-    <update id="delete">
-        UPDATE nfcpatrol.t_nfcpatrol_point_1
-        SET deleted = TRUE,
-        lineid = NULL
-        WHERE
-        rfid = #{rfid};
-    </update>
 
     <select id="exist" resultType="java.lang.Integer">
-        SELECT COUNT(*) FROM nfcpatrol.t_nfcpatrol_point_1 WHERE rfid = #{id}
+        SELECT COUNT(*)
+        FROM public.t_nfcpatrol_point
+        WHERE rfid = #{rfid} AND is_deleted = FALSE
     </select>
 
-    <!--
-    返回值含义
-    0	不存在符合where的条目
-    1	成功将 1 条 deleted = FALSE 的记录标记为已删除
-    >1	成功将多条记录标记为已删除（如果 rfId 不是主键或唯一约束）
-    -->
-    <update id="updateBase">
-        update nfcpatrol.t_nfcpatrol_point_1
-        SET
-            pointname = #{item.pointname},
-            pointnum = #{item.pointnum},
-            pointaddr = #{item.pointaddr}
-        where rfid = #{item.rfid} and deleted = FALSE
+    <update id="incrementScanCount">
+        UPDATE public.t_nfcpatrol_point
+        SET scancount = scancount + 1
+        WHERE rfid = #{rfid} AND is_deleted = FALSE
     </update>
 
-    <update id="updateLineId">
-        update nfcpatrol.t_nfcpatrol_point_1
-        SET
-            lineid = #{lineid}
-        where rfid = #{rfid} and deleted = FALSE
-    </update>
+    <sql id="deviceSelectBody">
+        WITH device_base AS (
+            SELECT
+                p.rfid,
+                p.pointname,
+                p.pointpos,
+                p.pointaddr,
+                p.lineid,
+                l.linename,
+                l.cycle,
+                l.zzid,
+                z.name AS zzname,
+                p.scancount,
+                p.is_static AS isStatic,
+                lr.id AS lastRecordId,
+                lr.dotime AS lastDotime,
+                lr.userid AS lastUserid,
+                COALESCE(lr.username, '/') AS lastUsername,
+                COALESCE(lr.deptid, '/') AS lastDeptid,
+                COALESCE(d.name, '/') AS lastDeptname,
+                COALESCE(lab.abnormal_cnt, 0)::int AS lastAbnormalCnt,
+                COALESCE(agg.total_record_cnt, 0)::int AS totalRecordCnt,
+                COALESCE(agg.total_abnormal_record_cnt, 0)::int AS totalAbnormalRecordCnt,
+                CASE
+                    WHEN lr.id IS NULL THEN 'unchecked'
+                    WHEN COALESCE(lab.abnormal_cnt, 0) > 0 THEN 'abnormal'
+                    ELSE 'normal'
+                END AS deviceStatus
+            FROM public.t_nfcpatrol_point p
+            INNER JOIN public.t_nfcpatrol_line l ON l.lineid = p.lineid AND l.is_deleted = FALSE
+            INNER JOIN public.t_nfcpatrol_zz z ON z.id = l.zzid AND z.is_deleted = FALSE
+            LEFT JOIN LATERAL (
+                SELECT r.id, r.dotime, r.userid, r.username, r.deptid
+                FROM public.t_nfcpatrol_record r
+                WHERE r.rfid = p.rfid AND r.is_deleted = FALSE
+                ORDER BY r.dotime DESC, r.id DESC
+                LIMIT 1
+            ) lr ON TRUE
+            LEFT JOIN public.t_nfcpatrol_dept d ON d.id = lr.deptid AND d.is_deleted = FALSE
+            LEFT JOIN LATERAL (
+                SELECT COUNT(*)::int AS abnormal_cnt
+                FROM public.t_nfcpatrol_record_detail rd
+                WHERE rd.record_id = lr.id AND rd.is_abnormal = TRUE
+            ) lab ON TRUE
+            LEFT JOIN LATERAL (
+                SELECT
+                    COUNT(*)::int AS total_record_cnt,
+                    COUNT(*) FILTER (
+                        WHERE EXISTS (
+                            SELECT 1 FROM public.t_nfcpatrol_record_detail rd
+                            WHERE rd.record_id = r.id AND rd.is_abnormal = TRUE
+                        )
+                    )::int AS total_abnormal_record_cnt
+                FROM public.t_nfcpatrol_record r
+                WHERE r.rfid = p.rfid AND r.is_deleted = FALSE
+            ) agg ON TRUE
+            WHERE p.is_deleted = FALSE
+        )
+    </sql>
 
-    <!--
-    返回值的含义：
-    返回 1：成功插入了一条记录
-    返回 0：插入失败（没有插入任何记录）
-    -->
-    <insert id="insert">
-        insert into nfcpatrol.t_nfcpatrol_point_1 (rfid
-            , pointname
-            , pointnum
-            , pointaddr
-            , createtime)
-        values (#{item.rfid},
-            #{item.pointname},
-            #{item.pointnum},
-            #{item.pointaddr},
-            #{item.createtime})
-    </insert>
+    <select id="queryDevicesByZz" resultType="com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.PatrolDeviceVO">
+        <include refid="deviceSelectBody"/>
+        SELECT *
+        FROM device_base
+        <where>
+            <if test="zzid != null and zzid != ''">
+                AND zzid = #{zzid}
+            </if>
+            <if test="lineid != null">
+                AND lineid = #{lineid}
+            </if>
+            <if test="queryByName != null and queryByName != ''">
+                AND pointname ILIKE CONCAT('%', #{queryByName}, '%')
+            </if>
+            <if test="queryByRfId != null and queryByRfId != ''">
+                AND rfid ILIKE CONCAT('%', #{queryByRfId}, '%')
+            </if>
+            <if test="deviceStatus != null and deviceStatus != ''">
+                AND deviceStatus = #{deviceStatus}
+            </if>
+        </where>
+        ORDER BY
+            CASE deviceStatus WHEN 'abnormal' THEN 0 WHEN 'unchecked' THEN 1 ELSE 2 END,
+            lineid ASC,
+            rfid ASC
+    </select>
+
+    <select id="queryDeviceSummary" resultType="com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.PatrolDeviceVO">
+        <include refid="deviceSelectBody"/>
+        SELECT *
+        FROM device_base
+        WHERE rfid = #{rfid}
+        LIMIT 1
+    </select>
+
+    <select id="queryDeviceLatestAttrs" resultType="com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.PatrolDeviceAttrVO">
+        SELECT
+            mp.mpid,
+            mp.mp_name AS mpName,
+            ma.attrid,
+            a.attr_name AS attrName,
+            a.unit,
+            a.ui_type AS uiType,
+            COALESCE(ma.stand_value, a.default_stand_value) AS standValue,
+            a.default_compare_method::text AS compareMethod,
+            lr.measure_value AS latestMeasureValue,
+            lr.is_abnormal AS latestIsAbnormal,
+            lr.dotime AS latestDotime,
+            COALESCE(lr.username, '/') AS latestUsername,
+            COALESCE(d.name, '/') AS latestDeptname
+        FROM public.t_nfcpatrol_point_mp mp
+        INNER JOIN public.t_nfcpatrol_point_mp_attr ma ON ma.mpid = mp.mpid AND ma.is_deleted = FALSE
+        INNER JOIN public.t_nfcpatrol_attr a ON a.attrid = ma.attrid AND a.is_deleted = FALSE
+        LEFT JOIN LATERAL (
+            SELECT
+                rd.measure_value,
+                rd.is_abnormal,
+                r.dotime,
+                r.username,
+                r.deptid
+            FROM public.t_nfcpatrol_record_detail rd
+            INNER JOIN public.t_nfcpatrol_record r ON r.id = rd.record_id AND r.is_deleted = FALSE
+            WHERE r.rfid = mp.rfid
+              AND rd.mpid = mp.mpid
+              AND rd.attrid = ma.attrid
+            ORDER BY r.dotime DESC, rd.id DESC
+            LIMIT 1
+        ) lr ON TRUE
+        LEFT JOIN public.t_nfcpatrol_dept d ON d.id = lr.deptid AND d.is_deleted = FALSE
+        WHERE mp.rfid = #{rfid} AND mp.is_deleted = FALSE
+        ORDER BY mp.mpid ASC, ma.attrid ASC
+    </select>
 </mapper>

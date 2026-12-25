@@ -2,23 +2,28 @@ package com.smlj.nfcpatrol.logic.controller;
 
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.util.StrUtil;
-import cn.hutool.json.JSONUtil;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageSerializable;
-import com.smlj.nfcpatrol.core.o.dto.KV;
 import com.smlj.nfcpatrol.core.o.to.Result;
-import com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.VNFCPatrolLineStat;
+import com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.PatrolDeviceAttrVO;
+import com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.PatrolDeviceRecordVO;
+import com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.PatrolDeviceVO;
+import com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.PatrolPointStatusVO;
+import com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.PatrolRecordAddDTO;
+import com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.PatrolRecordDetailVO;
+import com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.PatrolTaskVO;
+import com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.ZzDeptAbnormalStatVO;
+import com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.ZzStatVO;
 import com.smlj.nfcpatrol.logic.o.vo.table.dao.*;
 import com.smlj.nfcpatrol.logic.o.vo.table.entity.*;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import lombok.Data;
-import lombok.EqualsAndHashCode;
-import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.text.SimpleDateFormat;
 import java.util.*;
 
@@ -26,27 +31,95 @@ import java.util.*;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/x/nfcPatrol")
-@Tag(name = "CNFCPatrol", description = "巡检系统")
+@Tag(name = "CNFCPatrol", description = "NFC巡检系统")
 public class CNFCPatrol {
+    private static final TimeZone TZ_SHANGHAI = TimeZone.getTimeZone("Asia/Shanghai");
+
     private final TNFCPatrolZzDao zzDao;
     private final TNFCPatrolDeptDao deptDao;
-    private final TNFCPatrolPositionDao positionDao;
-
-    private final TNFCPatrolPointDao pointDao;
+    private final TNFCPatrolAttrDao attrDao;
     private final TNFCPatrolLineDao lineDao;
+    private final TNFCPatrolPointDao pointDao;
+    private final TNFCPatrolPointMpDao pointMpDao;
+    private final TNFCPatrolPointMpAttrDao pointMpAttrDao;
     private final TNFCPatrolRecordDao recordDao;
-    private final TNFCPatrolRecordsDao recordsDao;
+    private final TNFCPatrolRecordDetailDao recordDetailDao;
 
-    @Transactional
-    @GetMapping(value = "/queryDepts")
-    public Result<?> queryDepts() {
-        var ls = deptDao.queryAll(null);
+    private SimpleDateFormat dateTimeFmt() {
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+        sdf.setTimeZone(TZ_SHANGHAI);
+        return sdf;
+    }
+
+    private SimpleDateFormat dateFmt() {
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd");
+        sdf.setTimeZone(TZ_SHANGHAI);
+        return sdf;
+    }
+
+    private String normalizeDateTime(String raw, boolean isEnd) {
+        String s = raw.trim();
+        if (s.length() == 10) {
+            return isEnd ? s + " 23:59:59" : s + " 00:00:00";
+        }
+        if (s.length() == 16) {
+            return isEnd ? s + ":59" : s + ":00";
+        }
+        return s;
+    }
+
+    private String[] resolveDateRange(String queryBegin, String queryEnd) {
+        Calendar nowCal = Calendar.getInstance(TZ_SHANGHAI);
+
+        String beginDt;
+        if (StrUtil.isBlank(queryBegin)) {
+            beginDt = dateFmt().format(nowCal.getTime()) + " 00:00:00";
+        } else {
+            beginDt = normalizeDateTime(queryBegin, false);
+        }
+
+        String endDt;
+        if (StrUtil.isBlank(queryEnd)) {
+            endDt = dateFmt().format(nowCal.getTime()) + " 23:59:59";
+        } else {
+            endDt = normalizeDateTime(queryEnd, true);
+        }
+
+        String nowDt = dateTimeFmt().format(nowCal.getTime());
+        return new String[]{beginDt, endDt, nowDt};
+    }
+
+    private boolean evaluateAbnormal(float measureValue, float standValue, String compareMethod) {
+        return switch (compareMethod) {
+            case ">" -> measureValue > standValue;
+            case ">=" -> measureValue >= standValue;
+            case "<" -> measureValue < standValue;
+            case "<=" -> measureValue <= standValue;
+            case "=" -> Float.compare(measureValue, standValue) == 0;
+            case "!=" -> Float.compare(measureValue, standValue) != 0;
+            default -> false;
+        };
+    }
+
+    private double round1(double v) {
+        return BigDecimal.valueOf(v).setScale(1, RoundingMode.HALF_UP).doubleValue();
+    }
+
+    /**
+     * 查询所有班组（可按装置id筛选）
+     */
+    @PostMapping(value = "/queryDepts")
+    public Result<List<TNFCPatrolDept>> queryDepts(@RequestParam(name = "zzid", required = false) String zzid) {
+        var ls = deptDao.queryAll(zzid);
         return Result.success(ls);
     }
 
-    @Transactional
-    @GetMapping(value = "/queryDeptsTree")
-    public Result<?> queryDeptsTree(@RequestParam(name = "needChildren", required = false, defaultValue = "1") boolean needChildren) {
+    /**
+     * 查询装置树（装置 -> 班组）
+     */
+    @PostMapping(value = "/queryDeptsTree")
+    public Result<List<TNFCPatrolDept>> queryDeptsTree(
+            @RequestParam(name = "needChildren", required = false, defaultValue = "true") boolean needChildren) {
         var ls = zzDao.queryAll();
         if (needChildren) {
             for (TNFCPatrolDept zz : ls) {
@@ -57,513 +130,448 @@ public class CNFCPatrol {
         return Result.success(ls);
     }
 
-    @Transactional
-    @PostMapping(value = "/queryUnusedPoints")
-    public Result<?> queryUnusedPoints(@RequestParam(name = "queryByNum", required = false) String queryByNum, @RequestParam(name = "queryByName", required = false) String queryByName, @RequestParam(name = "queryByRfId", required = false) String queryByRfId, @RequestParam(name = "pageNum", required = false, defaultValue = "0") Integer pageNum, @RequestParam(name = "pageSize", required = false, defaultValue = "0") Integer pageSize) {
-        PageHelper.startPage(pageNum, pageSize, true, true, true);
-        var ls = pointDao.queryUnused(queryByNum, queryByName, queryByRfId);
-        return Result.success(new PageSerializable<>(ls));
-    }
-
-    @Transactional
-    @PostMapping(value = "/queryRelativedPoints")
-    public Result<?> queryRelativedPoints(@RequestParam(name = "id", required = false) int id, @RequestParam(name = "pageNum", required = false, defaultValue = "0") Integer pageNum, @RequestParam(name = "pageSize", required = false, defaultValue = "0") Integer pageSize) {
-        PageHelper.startPage(pageNum, pageSize, true, true, true);
-        var ls = lineDao.queryRelativedPoints(id);
-        return Result.success(new PageSerializable<>(ls));
-    }
-
-    @Transactional
-    @PostMapping(value = "/queryPoints")
-    public Result<?> queryPoints(@RequestParam(name = "queryByNum", required = false) String queryByNum, @RequestParam(name = "queryByName", required = false) String queryByName, @RequestParam(name = "queryByRfId", required = false) String queryByRfId, @RequestParam(name = "pageNum", required = false, defaultValue = "0") Integer pageNum, @RequestParam(name = "pageSize", required = false, defaultValue = "0") Integer pageSize) {
-        PageHelper.startPage(pageNum, pageSize, true, true, true);
-        var ls = pointDao.queryAll(queryByNum, queryByName, queryByRfId);
-        return Result.success(new PageSerializable<>(ls));
-    }
-
-    @Transactional
-    @PostMapping(value = "/deletePoint")
-    public Result<?> deletePoint(@RequestParam(name = "rfid") String rfid) {
-        int r1 = pointDao.deleteFromLine(rfid);
-        int r2 = pointDao.delete(rfid);
-        return Result.sf(r1 > 0 && r2 > 0);
-    }
-
-    @Transactional
-    @PostMapping(value = "/addPoint")
-    public Result<?> addPoint(@RequestParam(name = "rfid") String rfid, @RequestParam(name = "pointname") String pointname, @RequestParam(name = "pointnum") String pointnum, @RequestParam(name = "pointaddr") String pointaddr) {
-
-        if (pointDao.exist(rfid) > 0) {
-            return Result.fail("添加失败，已存在rfid为:" + rfid + "的巡检点");
-        }
-
-        var point = new TNFCPatrolPoint();
-        point.setRfid(rfid);
-        point.setPointname(pointname);
-        point.setPointnum(pointnum);
-        point.setPointaddr(pointaddr);
-        point.setCreatetime(new Date());
-        int r = pointDao.insert(point);
-        if (r > 0) {
-            return Result.success();
-        }
-        return Result.fail("添加失败，已存在rfid为:" + rfid + "的巡检点");
-    }
-
-    @Transactional
-    @PostMapping(value = "/updatePoint")
-    public Result<?> updatePoint(@RequestParam(name = "rfid") String rfid, @RequestParam(name = "pointname") String pointname, @RequestParam(name = "pointnum") String pointnum, @RequestParam(name = "pointaddr") String pointaddr) {
-        var point = new TNFCPatrolPoint();
-        point.setRfid(rfid);
-        point.setPointname(pointname);
-        point.setPointnum(pointnum);
-        point.setPointaddr(pointaddr);
-        int r = pointDao.updateBase(point);
-        if (r > 0) {
-            return Result.success();
-        }
-        return Result.fail("编辑失败，rfId不可修改");
-    }
-
-    @Transactional
-    @PostMapping(value = "/queryLines")
-    public Result<?> queryLines(@RequestParam(name = "queryByNum", required = false) String queryByNum, @RequestParam(name = "queryByName", required = false) String queryByName, @RequestParam(name = "queryByDeptIdArray", required = false) ArrayList<String> queryByDeptIdArray, @RequestParam(name = "pageNum", required = false, defaultValue = "0") Integer pageNum, @RequestParam(name = "pageSize", required = false, defaultValue = "0") Integer pageSize) {
-        PageHelper.startPage(pageNum, pageSize, true, true, true);
-        var ls = lineDao.queryAll(queryByNum, queryByName, queryByDeptIdArray);
-        return Result.success(new PageSerializable<>(ls));
-    }
-
-    @Transactional
-    @PostMapping(value = "/queryPointsByLine")
-    public Result<?> queryPointsByLine(@RequestParam(name = "id", required = false) int id, @RequestParam(name = "pageNum", required = false, defaultValue = "0") Integer pageNum, @RequestParam(name = "pageSize", required = false, defaultValue = "0") Integer pageSize) {
-        PageHelper.startPage(pageNum, pageSize, true, true, true);
-        var ls = lineDao.queryPointsByLine(id);
-        return Result.success(new PageSerializable<>(ls));
-    }
-
-    @Transactional
-    @PostMapping(value = "/deleteLine")
-    public Result<?> deleteLine(@RequestParam(name = "id") int id) {
-        int r1 = lineDao.nullLineId(id);
-        int r2 = lineDao.delete(id);
-        return Result.sf(r1 > 0 && r2 > 0);
-    }
-
-    @Transactional
-    protected void connectLinePoint(Integer lineid, String[] pointids, boolean incrOrUpdate) {
-        if (incrOrUpdate) {
-            for (String pointid : pointids) {
-                pointDao.updateLineId(pointid, lineid);
-            }
-        } else {
-            var line = lineDao.queryById(lineid);
-            if (line == null) {
-                return;
-            }
-
-            // 清空旧数据
-            if (line.getPointids() == null || line.getPointids().length == 0) {
-                return;
-            }
-            var ls = line.getPointids();
-            for (String l : ls) {
-                pointDao.updateLineId(l, null);
-            }
-
-            // 更新新数据
-            ls = pointids;
-            for (String l : ls) {
-                pointDao.updateLineId(l, lineid);
-            }
-        }
-    }
-
-    @Transactional
-    @PostMapping(value = "/addLine")
-    public Result<?> addLine(@RequestParam(name = "linenum") String linenum, @RequestParam(name = "linename") String linename, @RequestParam(name = "deptid") String deptid, @RequestParam(name = "cycle") Float cycle, @RequestParam(name = "begintime") String begintime, @RequestParam(name = "pointids") String[] pointids) {
-        var line = new TNFCPatrolLine();
-        line.setLinename(linename);
-        line.setLinenum(linenum);
-        line.setZzid(deptid);
-        line.setCycle(cycle);
-        line.setPointids(pointids);
-        line.setCreatetime(new Date());
-
-        var dt = DateUtil.parse(begintime, "yyyy-MM-dd HH");
-        line.setBegintime(dt);
-
-        int r = lineDao.insert(line);
-        if (r > 0) {
-            connectLinePoint(line.getId(), pointids, true);
-        }
-        return Result.sf(r > 0);
-    }
-
-    @Transactional
-    @PostMapping(value = "/updateLine")
-    public Result<?> updateLine(@RequestParam(name = "id") int id, @RequestParam(name = "linenum") String linenum, @RequestParam(name = "linename") String linename, @RequestParam(name = "deptid") String deptid, @RequestParam(name = "cycle") Float cycle, @RequestParam(name = "begintime") String begintime, @RequestParam(name = "pointids") String[] pointids) {
-        var line = new TNFCPatrolLine();
-        line.setId(id);
-        line.setLinename(linename);
-        line.setLinenum(linenum);
-        line.setZzid(deptid);
-        line.setCycle(cycle);
-        line.setPointids(pointids);
-        var dt = DateUtil.parse(begintime, "yyyy-MM-dd HH");
-        line.setBegintime(dt);
-
-        connectLinePoint(id, pointids, false);
-        int r = lineDao.updateBase(line);
-        return Result.sf(r > 0);
-    }
-
-    @Transactional
-    @PostMapping(value = "/queryRecords")
-    public Result<?> queryRecords(@RequestParam(name = "queryByDeptIdArray", required = false) ArrayList<String> queryByDeptIdArray, @RequestParam(name = "queryByStatus", required = false) Integer queryByStatus, @RequestParam(name = "queryByExp", required = false) Boolean queryByExp, @RequestParam(name = "queryBegin", required = false) String queryBegin, @RequestParam(name = "queryEnd", required = false) String queryEnd, @RequestParam(name = "pageNum", required = false, defaultValue = "0") Integer pageNum, @RequestParam(name = "pageSize", required = false, defaultValue = "0") Integer pageSize) {
-        Date beginDt, endDt;
-        if (StrUtil.isEmpty(queryBegin)) {
-            Calendar calendar = Calendar.getInstance(TimeZone.getTimeZone("GMT+8"));
-            calendar.setTime(new Date());
-            calendar.add(Calendar.DAY_OF_MONTH, -1);  // 减去1天
-            queryBegin = new SimpleDateFormat("yyyy-MM-dd").format(calendar.getTime());
-        }
-        beginDt = DateUtil.parse(queryBegin, "yyyy-MM-dd");
-        Calendar calendar1 = Calendar.getInstance(TimeZone.getTimeZone("GMT+8"));
-        calendar1.setTime(beginDt);
-        calendar1.add(Calendar.HOUR, 1);
-        beginDt = calendar1.getTime();
-
-        if (StrUtil.isEmpty(queryEnd)) {
-            Calendar calendar = Calendar.getInstance(TimeZone.getTimeZone("GMT+8"));
-            calendar.setTime(new Date());
-            queryEnd = new SimpleDateFormat("yyyy-MM-dd").format(calendar.getTime());
-        }
-
-        endDt = DateUtil.parse(queryEnd, "yyyy-MM-dd");
-        endDt.setTime(endDt.getTime() + 24 * 3600 * 1000 - 1);
-
-        if (beginDt.getTime() >= endDt.getTime()) {
-            var ls = new ArrayList<>();
-            return Result.success(new PageSerializable<>(ls));
-        }
-
-        var sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-        var begin = sdf.format(beginDt);
-        var end = sdf.format(endDt);
-
-        ArrayList<String> ids = new ArrayList<>();
-        if (queryByDeptIdArray != null && !queryByDeptIdArray.isEmpty()) {
-            for (String s : queryByDeptIdArray) {
-                var queryByDeptId = s.substring(0, 1);
-                if (!ids.contains(queryByDeptId)) {
-                    ids.add(queryByDeptId);
-                }
-            }
-        }
-
-        PageHelper.startPage(pageNum, pageSize, true, true, true);
-        var ls = recordsDao.querySeries(ids, queryByDeptIdArray, queryByStatus, queryByExp, begin, end);
-        return Result.success(new PageSerializable<>(ls));
-    }
-
-    @Data
-    @NoArgsConstructor
-    public static class RecordInfo {
-        private TNFCPatrolPoint point;
-        private TNFCPatrolRecords record;
-        private boolean hasExp; // 是否存在异常
-    }
-
-    @EqualsAndHashCode(callSuper = false)
-    @Data
-    @NoArgsConstructor
-    public static class LineInfo {
-        private TNFCPatrolLine line;
-        private Date time;
-        private int finishCnt;
-    }
-
-    // 查询queryTime附近某个deptid的巡检路线列表
-    @Transactional
-    @PostMapping(value = "/queryLinesByDept")
-    public Result<?> queryLinesByDept(@RequestParam(name = "deptid") String deptid, @RequestParam(name = "queryTime", required = false) String queryTime) {
-        ArrayList<LineInfo> ls = new ArrayList<>();
-
-        var sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-        var now = new Date();
-        if (StrUtil.isEmpty(queryTime)) {
-            Calendar calendar = Calendar.getInstance(TimeZone.getTimeZone("GMT+8"));
-            calendar.setTime(now);
-            queryTime = sdf.format(calendar.getTime());
-        }
-        var aimDt = DateUtil.parse(queryTime, sdf);
-        var lines = lineDao.queryByZzId(deptid);
-        if (lines != null && !lines.isEmpty()) {
-            // 一次聚合查出所有路线的「周期开始时间 + 已巡检位号数」，
-            // 替代原先每条路线各查一次 count 的 N+1 写法。
-            var end = sdf.format(aimDt);
-            var stats = recordsDao.queryLineStatByZzId(deptid, end);
-            var statMap = new HashMap<Integer, VNFCPatrolLineStat>();
-            if (stats != null) {
-                for (var st : stats) {
-                    statMap.put(st.getLineid(), st);
-                }
-            }
-
-            for (var line : lines) {
-                LineInfo one = new LineInfo();
-                ls.add(one);
-
-                one.setLine(line);
-                var st = statMap.get(line.getId());
-                if (st != null) {
-                    one.setTime(st.getPreTime());
-                    one.setFinishCnt(st.getCnt());
-                }
-            }
-        }
-
-        return Result.success(ls);
-    }
-
-    // 查询某个巡检点位的pointnum查询所有位号
-    @Transactional
-    @PostMapping(value = "/queryPositions")
-    public Result<?> queryPositions(@RequestParam(name = "rfid") String rfid, @RequestParam(name = "pageNum", required = false, defaultValue = "0") Integer pageNum, @RequestParam(name = "pageSize", required = false, defaultValue = "0") Integer pageSize) {
-        PageHelper.startPage(pageNum, pageSize, true, true, true);
-        var ls = positionDao.query(rfid);
-        return Result.success(new PageSerializable<>(ls));
-    }
-
-    @Transactional
-    @PostMapping(value = "/queryPointsInfoByLine")
-    public Result<?> queryPointsInfoByLine(@RequestParam(name = "lineid") int lineid, @RequestParam(name = "queryBegin") String queryBegin) {
-        ArrayList<RecordInfo> ls = new ArrayList<>();
-
-        var sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-        Date beginDt = DateUtil.parse(queryBegin, sdf);
-        var line = lineDao.queryById(lineid);
-        if (line != null && line.getPointids() != null) {
-            Calendar calendar = Calendar.getInstance(TimeZone.getTimeZone("GMT+8"));
-            calendar.setTime(beginDt);
-            calendar.add(Calendar.HOUR_OF_DAY, (int) line.getCycle());
-            Date endDt = calendar.getTime();
-
-            for (var pointId : line.getPointids()) {
-                RecordInfo one = new RecordInfo();
-                ls.add(one);
-
-                TNFCPatrolPoint point = pointDao.queryById(pointId);
-                one.setPoint(point);
-
-                TNFCPatrolRecords record = null;
-                var begin = sdf.format(beginDt);
-                var end = sdf.format(endDt);
-                var records = recordsDao.queryAll(null, pointId, begin, end);
-                boolean hasExp = false;
-                if (records != null && !records.isEmpty()) {
-                    record = records.get(0);
-                    var deptid = record.getDeptid();
-                    var deptName = deptDao.query(deptid) == null ? "/" : deptDao.query(deptid).getName();
-                    record.setDeptname(deptName);
-                    // hasexp 是 Boolean，mapper 没查到值时可能为 null，避免自动拆箱 NPE
-                    hasExp = Boolean.TRUE.equals(record.getHasexp());
-                }
-                one.setRecord(record);
-                one.setHasExp(hasExp);
-            }
-        }
-
-        return Result.success(ls);
-    }
-
-    @Transactional
-    @PostMapping(value = "/addRecord")
-    public Result<?> addRecord(@RequestParam(name = "rfid") String rfid, @RequestParam(name = "person") String person, @RequestParam(name = "content") String content, @RequestParam(name = "errornum") int errornum, @RequestParam(name = "deptid") String deptid) {
-        if (pointDao.exist(rfid) <= 0) {
-            return Result.fail("添加失败，该巡检点id不存在");
-        }
-
-        TNFCPatrolRecord record = new TNFCPatrolRecord();
-        record.setRfid(rfid);
-        record.setPerson(person);
-        record.setContent(content);
-        record.setErrornum(errornum);
-        record.setDotime(new Date());
-        record.setDeptid(deptid);
-
-        int r = recordDao.insert(record);
-        return Result.sf(r > 0);
-    }
-
-    @Transactional
-    @PostMapping(value = "/addRecord2")
-    public Result<?> addRecord2(@RequestParam(name = "rfid") String rfid, @RequestParam(name = "person") String person, @RequestParam(name = "deptid") String deptid, @RequestParam(name = "json") String json) {
-        // 旧路径，保留兼容；实际逻辑与 addRecord3 完全一致
-        return saveDetailRecord(rfid, person, deptid, json);
+    /**
+     * 查询属性字典配置（温度、振动、油位、异响、漏点等）
+     */
+    @PostMapping(value = "/queryAttrs")
+    public Result<List<TNFCPatrolAttr>> queryAttrs() {
+        return Result.success(attrDao.queryAll());
     }
 
     /**
-     * 保存一条带位号明细的巡检记录，写入 nfcpatrol.t_nfcpatrol_records_1。
-     * <p>
-     * 移动端提交的 json 是 PositionForm 数组，例如：
-     * [{"positionId":"1","pos":"01-1-05","vibration":1.2,...},{"positionId":"2",...}]
-     * 这里按 positionId 建索引后落库，detail 列存 {"1":{...},"2":{...}}，
-     * 方便 queryExp 直接按键取值，也避免同一 positionId 重复提交时产生重复项。
+     * 分页查询巡检路线基础列表
      */
-    private Result<?> saveDetailRecord(String rfid, String person, String deptid, String json) {
-        if (pointDao.exist(rfid) <= 0) {
-            return Result.fail("添加失败，该巡检点id不存在");
-        }
-        if (StrUtil.isEmpty(json)) {
-            return Result.fail("提交失败，未提交任何位号数据");
+    @PostMapping(value = "/queryLines")
+    public Result<PageSerializable<TNFCPatrolLine>> queryLines(
+            @RequestParam(name = "queryByName", required = false) String queryByName,
+            @RequestParam(name = "zzid", required = false) String zzid,
+            @RequestParam(name = "pageNum", required = false, defaultValue = "1") Integer pageNum,
+            @RequestParam(name = "pageSize", required = false, defaultValue = "20") Integer pageSize) {
+        PageHelper.startPage(pageNum, pageSize, true, true, true);
+        var ls = lineDao.queryAll(queryByName, zzid);
+        return Result.success(new PageSerializable<>(ls));
+    }
+
+    /**
+     * 分页查询设备点位基础列表
+     */
+    @PostMapping(value = "/queryPoints")
+    public Result<PageSerializable<TNFCPatrolPoint>> queryPoints(
+            @RequestParam(name = "queryByName", required = false) String queryByName,
+            @RequestParam(name = "queryByRfId", required = false) String queryByRfId,
+            @RequestParam(name = "lineid", required = false) Integer lineid,
+            @RequestParam(name = "pageNum", required = false, defaultValue = "1") Integer pageNum,
+            @RequestParam(name = "pageSize", required = false, defaultValue = "20") Integer pageSize) {
+        PageHelper.startPage(pageNum, pageSize, true, true, true);
+        var ls = pointDao.queryAll(queryByName, queryByRfId, lineid);
+        return Result.success(new PageSerializable<>(ls));
+    }
+
+    /**
+     * 查询某条路线下的所有设备点位
+     */
+    @PostMapping(value = "/queryPointsByLine")
+    public Result<PageSerializable<TNFCPatrolPoint>> queryPointsByLine(
+            @RequestParam(name = "lineid") int lineid,
+            @RequestParam(name = "pageNum", required = false, defaultValue = "1") Integer pageNum,
+            @RequestParam(name = "pageSize", required = false, defaultValue = "50") Integer pageSize) {
+        PageHelper.startPage(pageNum, pageSize, true, true, true);
+        var ls = lineDao.queryPointsByLine(lineid);
+        return Result.success(new PageSerializable<>(ls));
+    }
+
+    /**
+     * 查询设备下的测点及属性配置
+     */
+    @PostMapping(value = "/queryPointMps")
+    public Result<List<Map<String, Object>>> queryPointMps(@RequestParam(name = "rfid") String rfid) {
+        var mps = pointMpDao.queryByRfid(rfid);
+        var attrList = attrDao.queryAll();
+        Map<String, TNFCPatrolAttr> attrMap = new HashMap<>();
+        for (var a : attrList) {
+            attrMap.put(a.getAttrid(), a);
         }
 
-        Map<String, PositionForm> detail = new LinkedHashMap<>();
-        boolean hasexp = false;
-        try {
-            for (var one : JSONUtil.parseArray(json)) {
-                var form = JSONUtil.toBean(one.toString(), PositionForm.class);
-                if (form == null || StrUtil.isEmpty(form.getPositionId())) {
-                    continue;
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (var mp : mps) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("mpid", mp.getMpid());
+            row.put("rfid", mp.getRfid());
+            row.put("mpName", mp.getMp_name());
+            var mpAttrs = pointMpAttrDao.queryByMpid(mp.getMpid());
+            List<Map<String, Object>> attrs = new ArrayList<>();
+            for (var ma : mpAttrs) {
+                var defAttr = attrMap.get(ma.getAttrid());
+                Map<String, Object> aRow = new LinkedHashMap<>();
+                aRow.put("id", ma.getId());
+                aRow.put("attrid", ma.getAttrid());
+                aRow.put("attrName", defAttr != null ? defAttr.getAttr_name() : ma.getAttrid());
+                aRow.put("uiType", defAttr != null ? defAttr.getUi_type() : null);
+                aRow.put("unit", defAttr != null ? defAttr.getUnit() : null);
+                aRow.put("compareMethod", defAttr != null ? defAttr.getDefault_compare_method() : null);
+                aRow.put("standValue", ma.getStand_value() != null
+                        ? ma.getStand_value()
+                        : (defAttr != null ? defAttr.getDefault_stand_value() : null));
+                attrs.add(aRow);
+            }
+            row.put("attrs", attrs);
+            result.add(row);
+        }
+        return Result.success(result);
+    }
+
+    /**
+     * 核心接口1：巡检路线周期任务分页查询（对应左侧菜单“巡检路线”下各装置的右侧列表）
+     */
+    @PostMapping(value = "/queryTaskList")
+    public Result<PageSerializable<PatrolTaskVO>> queryTaskList(
+            @RequestParam(name = "zzid", required = false) String zzid,
+            @RequestParam(name = "deptid", required = false) String deptid,
+            @RequestParam(name = "status", required = false) Integer status,
+            @RequestParam(name = "queryBegin", required = false) String queryBegin,
+            @RequestParam(name = "queryEnd", required = false) String queryEnd,
+            @RequestParam(name = "pageNum", required = false, defaultValue = "1") Integer pageNum,
+            @RequestParam(name = "pageSize", required = false, defaultValue = "12") Integer pageSize) {
+        String[] range = resolveDateRange(queryBegin, queryEnd);
+        Date beginDt = DateUtil.parse(range[0], "yyyy-MM-dd HH:mm:ss");
+        Date endDt = DateUtil.parse(range[1], "yyyy-MM-dd HH:mm:ss");
+        if (beginDt.getTime() > endDt.getTime()) {
+            return Result.success(new PageSerializable<>(Collections.emptyList()));
+        }
+
+        PageHelper.startPage(pageNum, pageSize, true, true, true);
+        var ls = recordDao.queryTaskList(zzid, deptid, status, range[0], range[1], range[2]);
+        return Result.success(new PageSerializable<>(ls));
+    }
+
+    /**
+     * 核心接口2：查看某条路线周期下各个设备点位的巡检情况（对应点击“查看”弹窗/抽屉）
+     */
+    @PostMapping(value = "/queryTaskPoints")
+    public Result<List<PatrolPointStatusVO>> queryTaskPoints(
+            @RequestParam(name = "lineid") int lineid,
+            @RequestParam(name = "cycleStart") String cycleStart,
+            @RequestParam(name = "cycleEnd") String cycleEnd) {
+        var ls = recordDao.queryTaskPoints(lineid, cycleStart, cycleEnd);
+        return Result.success(ls);
+    }
+
+    /**
+     * 核心接口3：查询测点实测明细与异常信息（支持 recordId / lineid / zzid / rfid 查询）
+     */
+    @PostMapping(value = "/queryRecordDetails")
+    public Result<List<PatrolRecordDetailVO>> queryRecordDetails(
+            @RequestParam(name = "recordId", required = false) Long recordId,
+            @RequestParam(name = "lineid", required = false) Integer lineid,
+            @RequestParam(name = "zzid", required = false) String zzid,
+            @RequestParam(name = "rfid", required = false) String rfid,
+            @RequestParam(name = "cycleStart", required = false) String cycleStart,
+            @RequestParam(name = "cycleEnd", required = false) String cycleEnd,
+            @RequestParam(name = "onlyAbnormal", required = false, defaultValue = "false") boolean onlyAbnormal) {
+        if (recordId == null && lineid == null && StrUtil.isBlank(zzid) && StrUtil.isBlank(rfid)) {
+            return Result.fail("请提供 recordId、lineid、zzid 或 rfid");
+        }
+        String start = StrUtil.isNotBlank(cycleStart) ? normalizeDateTime(cycleStart, false) : null;
+        String end = StrUtil.isNotBlank(cycleEnd) ? normalizeDateTime(cycleEnd, true) : null;
+        var ls = recordDetailDao.queryDetails(recordId, lineid, zzid, rfid, start, end, onlyAbnormal);
+        return Result.success(ls);
+    }
+
+    /**
+     * 核心接口3-分页：分页查询测点实测明细与异常信息（支持 recordId / lineid / zzid / rfid 查询）
+     */
+    @PostMapping(value = "/queryRecordDetailsPage")
+    public Result<PageSerializable<PatrolRecordDetailVO>> queryRecordDetailsPage(
+            @RequestParam(name = "recordId", required = false) Long recordId,
+            @RequestParam(name = "lineid", required = false) Integer lineid,
+            @RequestParam(name = "zzid", required = false) String zzid,
+            @RequestParam(name = "rfid", required = false) String rfid,
+            @RequestParam(name = "cycleStart", required = false) String cycleStart,
+            @RequestParam(name = "cycleEnd", required = false) String cycleEnd,
+            @RequestParam(name = "onlyAbnormal", required = false, defaultValue = "false") boolean onlyAbnormal,
+            @RequestParam(name = "pageNum", required = false, defaultValue = "1") Integer pageNum,
+            @RequestParam(name = "pageSize", required = false, defaultValue = "10") Integer pageSize) {
+        if (recordId == null && lineid == null && StrUtil.isBlank(zzid) && StrUtil.isBlank(rfid)) {
+            return Result.fail("请提供 recordId、lineid、zzid 或 rfid");
+        }
+        String start = StrUtil.isNotBlank(cycleStart) ? normalizeDateTime(cycleStart, false) : null;
+        String end = StrUtil.isNotBlank(cycleEnd) ? normalizeDateTime(cycleEnd, true) : null;
+        PageHelper.startPage(pageNum, pageSize, true, true, true);
+        var ls = recordDetailDao.queryDetails(recordId, lineid, zzid, rfid, start, end, onlyAbnormal);
+        return Result.success(new PageSerializable<>(ls));
+    }
+
+    /**
+     * 核心接口4：按分厂与班组统计指定时间范围内的漏检率、异常率及分布（并按漏检率降序排列）
+     */
+    @PostMapping(value = "/queryStatistics")
+    public Result<List<ZzStatVO>> queryStatistics(
+            @RequestParam(name = "queryBegin", required = false) String queryBegin,
+            @RequestParam(name = "queryEnd", required = false) String queryEnd) {
+        String[] range = resolveDateRange(queryBegin, queryEnd);
+        var zzList = zzDao.queryAll();
+        var allDepts = deptDao.queryAll(null);
+        var allTasks = recordDao.queryAllTasksForStats(range[0], range[1], range[2]);
+        var abnormalRows = recordDao.queryZzRecordAbnormalStats(range[0], range[1]);
+
+        Map<String, List<TNFCPatrolDept>> deptsByZz = new LinkedHashMap<>();
+        for (var d : allDepts) {
+            deptsByZz.computeIfAbsent(d.getZzid(), k -> new ArrayList<>()).add(d);
+        }
+
+        Map<String, List<PatrolTaskVO>> tasksByZz = new HashMap<>();
+        for (var t : allTasks) {
+            tasksByZz.computeIfAbsent(t.getZzid(), k -> new ArrayList<>()).add(t);
+        }
+
+        Map<String, Map<String, ZzDeptAbnormalStatVO>> abByZzDept = new HashMap<>();
+        for (var row : abnormalRows) {
+            if (row == null || StrUtil.isBlank(row.getZzid())) {
+                continue;
+            }
+            String dKey = StrUtil.blankToDefault(row.getDeptid(), "");
+            abByZzDept.computeIfAbsent(row.getZzid(), k -> new HashMap<>()).put(dKey, row);
+        }
+
+        List<ZzStatVO> result = new ArrayList<>();
+        for (var zz : zzList) {
+            ZzStatVO stat = new ZzStatVO();
+            stat.setZzid(zz.getId());
+            stat.setZzname(zz.getName());
+            stat.setParentId(zz.getParentId());
+
+            var tasks = tasksByZz.getOrDefault(zz.getId(), Collections.emptyList());
+            Map<String, int[]> deptCounters = new HashMap<>(); // [completed, inProgress, missed]
+            Map<String, int[]> deptDeviceCounters = new HashMap<>(); // [totalDevices, missedDevices]
+            int unassignedMissed = 0;
+
+            for (var t : tasks) {
+                stat.setTotalCycles(stat.getTotalCycles() + 1);
+                int st = t.getStatus() == null ? 1 : t.getStatus();
+                String deptid = t.getDeptid();
+                int totalCnt = t.getTotalCnt() == null ? 0 : Math.max(0, t.getTotalCnt());
+                int checkedCnt = t.getCheckedCnt() == null ? 0 : Math.max(0, Math.min(totalCnt, t.getCheckedCnt()));
+                int missedDeviceCnt = 0;
+
+                stat.setTotalDevices(stat.getTotalDevices() + totalCnt);
+
+                if (st == 3) {
+                    stat.setCompletedCycles(stat.getCompletedCycles() + 1);
+                    if (StrUtil.isNotBlank(deptid)) {
+                        deptCounters.computeIfAbsent(deptid, k -> new int[3])[0]++;
+                    }
+                } else if (st == 2) {
+                    stat.setInProgressCycles(stat.getInProgressCycles() + 1);
+                    if (StrUtil.isNotBlank(deptid)) {
+                        deptCounters.computeIfAbsent(deptid, k -> new int[3])[1]++;
+                    }
+                } else if (st == 4) {
+                    stat.setMissedCycles(stat.getMissedCycles() + 1);
+                    missedDeviceCnt = Math.max(0, totalCnt - checkedCnt);
+                    if (StrUtil.isNotBlank(deptid)) {
+                        deptCounters.computeIfAbsent(deptid, k -> new int[3])[2]++;
+                    } else {
+                        unassignedMissed++;
+                    }
+                } else {
+                    stat.setPendingCycles(stat.getPendingCycles() + 1);
                 }
-                detail.put(form.getPositionId(), form);
-                if (form.isOilAbNormal() || form.isAbnormalNoise() || form.isMissingPoint()) {
-                    hasexp = true;
+
+                stat.setMissedDevices(stat.getMissedDevices() + missedDeviceCnt);
+                if (StrUtil.isNotBlank(deptid)) {
+                    int[] dev = deptDeviceCounters.computeIfAbsent(deptid, k -> new int[2]);
+                    dev[0] += totalCnt;
+                    dev[1] += missedDeviceCnt;
                 }
             }
-        } catch (Exception e) {
-            log.error("解析巡检位号明细失败 json={}", json, e);
-            return Result.fail("提交失败，位号数据格式不正确");
+
+            stat.setUnassignedMissedCycles(unassignedMissed);
+            if (stat.getTotalDevices() > 0) {
+                stat.setOverallMissedRate(round1(stat.getMissedDevices() * 100.0 / stat.getTotalDevices()));
+            }
+
+            // 汇总分厂级异常统计
+            var zzAbMap = abByZzDept.getOrDefault(zz.getId(), Collections.emptyMap());
+            int zzTotalRecords = 0;
+            int zzAbnormalRecords = 0;
+            int zzTotalDetails = 0;
+            int zzAbnormalDetails = 0;
+            for (var ab : zzAbMap.values()) {
+                zzTotalRecords += ab.getTotalRecords() == null ? 0 : ab.getTotalRecords();
+                zzAbnormalRecords += ab.getAbnormalRecords() == null ? 0 : ab.getAbnormalRecords();
+                zzTotalDetails += ab.getTotalDetailCnt() == null ? 0 : ab.getTotalDetailCnt();
+                zzAbnormalDetails += ab.getAbnormalDetailCnt() == null ? 0 : ab.getAbnormalDetailCnt();
+            }
+            stat.setTotalRecords(zzTotalRecords);
+            stat.setAbnormalRecords(zzAbnormalRecords);
+            stat.setNormalRecords(Math.max(0, zzTotalRecords - zzAbnormalRecords));
+            stat.setTotalDetailCnt(zzTotalDetails);
+            stat.setAbnormalDetailCnt(zzAbnormalDetails);
+            if (zzTotalRecords > 0) {
+                stat.setAbnormalRate(round1(zzAbnormalRecords * 100.0 / zzTotalRecords));
+            }
+
+            var depts = deptsByZz.getOrDefault(zz.getId(), Collections.emptyList());
+            for (var dept : depts) {
+                ZzStatVO.DeptMissedStatVO ds = new ZzStatVO.DeptMissedStatVO();
+                ds.setDeptid(dept.getId());
+                ds.setDeptname(dept.getName());
+
+                int[] c = deptCounters.getOrDefault(dept.getId(), new int[3]);
+                int completed = c[0];
+                int inProgress = c[1];
+                int missed = c[2] + unassignedMissed;
+                int total = completed + inProgress + missed;
+
+                ds.setCompletedCycles(completed);
+                ds.setInProgressCycles(inProgress);
+                ds.setMissedCycles(missed);
+                ds.setTotalCycles(total);
+
+                int[] deptDev = deptDeviceCounters.getOrDefault(dept.getId(), new int[2]);
+                ds.setTotalDevices(deptDev[0]);
+                ds.setMissedDevices(deptDev[1]);
+                ds.setMissedRate(deptDev[0] > 0 ? round1(deptDev[1] * 100.0 / deptDev[0]) : 0.0);
+
+                var ab = zzAbMap.get(dept.getId());
+                int dTotalRec = ab != null && ab.getTotalRecords() != null ? ab.getTotalRecords() : 0;
+                int dAbRec = ab != null && ab.getAbnormalRecords() != null ? ab.getAbnormalRecords() : 0;
+                int dTotalDet = ab != null && ab.getTotalDetailCnt() != null ? ab.getTotalDetailCnt() : 0;
+                int dAbDet = ab != null && ab.getAbnormalDetailCnt() != null ? ab.getAbnormalDetailCnt() : 0;
+                ds.setTotalRecords(dTotalRec);
+                ds.setAbnormalRecords(dAbRec);
+                ds.setTotalDetailCnt(dTotalDet);
+                ds.setAbnormalDetailCnt(dAbDet);
+                ds.setAbnormalRate(dTotalRec > 0 ? round1(dAbRec * 100.0 / dTotalRec) : 0.0);
+
+                stat.getDeptStats().add(ds);
+            }
+
+            result.add(stat);
         }
 
-        if (detail.isEmpty()) {
-            return Result.fail("提交失败，未提交任何位号数据");
+        // 按漏检率降序、异常率降序、分厂id升序排列
+        result.sort(Comparator
+                .comparing(ZzStatVO::getOverallMissedRate, Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(ZzStatVO::getAbnormalRate, Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(ZzStatVO::getZzid, Comparator.nullsLast(String::compareTo)));
+
+        return Result.success(result);
+    }
+
+    /**
+     * 核心接口5：按分厂分页查询设备列表（含设备状态、最近巡检信息与计数）
+     */
+    @PostMapping(value = "/queryDevices")
+    public Result<PageSerializable<PatrolDeviceVO>> queryDevices(
+            @RequestParam(name = "zzid") String zzid,
+            @RequestParam(name = "lineid", required = false) Integer lineid,
+            @RequestParam(name = "queryByName", required = false) String queryByName,
+            @RequestParam(name = "queryByRfId", required = false) String queryByRfId,
+            @RequestParam(name = "deviceStatus", required = false) String deviceStatus,
+            @RequestParam(name = "pageNum", required = false, defaultValue = "1") Integer pageNum,
+            @RequestParam(name = "pageSize", required = false, defaultValue = "12") Integer pageSize) {
+        PageHelper.startPage(pageNum, pageSize, true, true, true);
+        var ls = pointDao.queryDevicesByZz(zzid, lineid, queryByName, queryByRfId, deviceStatus);
+        return Result.success(new PageSerializable<>(ls));
+    }
+
+    /**
+     * 核心接口6：查询单个设备的概览状态与最新测点属性
+     */
+    @PostMapping(value = "/queryDeviceDetail")
+    public Result<Map<String, Object>> queryDeviceDetail(@RequestParam(name = "rfid") String rfid) {
+        PatrolDeviceVO device = pointDao.queryDeviceSummary(rfid);
+        if (device == null) {
+            return Result.fail("设备不存在");
+        }
+        List<PatrolDeviceAttrVO> latestAttrs = pointDao.queryDeviceLatestAttrs(rfid);
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("device", device);
+        resp.put("latestAttrs", latestAttrs);
+        return Result.success(resp);
+    }
+
+    /**
+     * 核心接口7：分页查询某个设备的巡检打卡记录
+     */
+    @PostMapping(value = "/queryDeviceRecords")
+    public Result<PageSerializable<PatrolDeviceRecordVO>> queryDeviceRecords(
+            @RequestParam(name = "rfid") String rfid,
+            @RequestParam(name = "pageNum", required = false, defaultValue = "1") Integer pageNum,
+            @RequestParam(name = "pageSize", required = false, defaultValue = "10") Integer pageSize) {
+        PageHelper.startPage(pageNum, pageSize, true, true, true);
+        var ls = recordDao.queryRecordsByRfid(rfid);
+        return Result.success(new PageSerializable<>(ls));
+    }
+
+    /**
+     * 新增一条 NFC 巡检打卡记录：自动将设备标签 scancount + 1，并校验写入测点属性明细
+     */
+    @Transactional
+    @PostMapping(value = "/addRecord")
+    public Result<Map<String, Object>> addRecord(@RequestBody PatrolRecordAddDTO dto) {
+        if (dto == null || StrUtil.isBlank(dto.getRfid())) {
+            return Result.fail("设备 rfid 不能为空");
+        }
+        if (pointDao.exist(dto.getRfid()) <= 0) {
+            return Result.fail("添加失败，该巡检设备 rfid 不存在");
+        }
+        if (StrUtil.isBlank(dto.getDeptid())) {
+            return Result.fail("巡检班组 deptid 不能为空");
         }
 
-        TNFCPatrolRecords record = new TNFCPatrolRecords();
-        record.setRfid(rfid);
-        record.setPerson(person);
-        record.setDeptid(deptid);
+        // 1. NFC 标签自动计数 +1
+        pointDao.incrementScanCount(dto.getRfid());
+
+        // 2. 插入巡检主记录
+        TNFCPatrolRecord record = new TNFCPatrolRecord();
+        record.setRfid(dto.getRfid());
         record.setDotime(new Date());
-        record.setHasexp(hasexp);
-        record.setDetail(detail);
+        record.setUserid(StrUtil.blankToDefault(dto.getUserid(), "unknown"));
+        record.setUsername(StrUtil.blankToDefault(dto.getUsername(), "未知人员"));
+        record.setDeptid(dto.getDeptid());
+        recordDao.insert(record);
 
-        int r = recordsDao.insert(record);
-        return Result.sf(r > 0);
-    }
+        // 3. 插入测点实测明细并按 compare_method 自动判定异常
+        int abnormalCnt = 0;
+        if (dto.getDetails() != null && !dto.getDetails().isEmpty()) {
+            for (var item : dto.getDetails()) {
+                if (StrUtil.isBlank(item.getMpid()) || StrUtil.isBlank(item.getAttrid()) || item.getMeasureValue() == null) {
+                    continue;
+                }
+                TNFCPatrolAttr attr = attrDao.queryById(item.getAttrid());
+                if (attr == null) {
+                    continue;
+                }
+                TNFCPatrolPointMpAttr mpAttr = pointMpAttrDao.queryByMpAndAttr(item.getMpid(), item.getAttrid());
+                float standValue = (mpAttr != null && mpAttr.getStand_value() != null)
+                        ? mpAttr.getStand_value()
+                        : attr.getDefault_stand_value();
+                String compareMethod = attr.getDefault_compare_method();
+                boolean isAbnormal = evaluateAbnormal(item.getMeasureValue(), standValue, compareMethod);
+                if (isAbnormal) {
+                    abnormalCnt++;
+                }
 
-    // 提交某个巡检点的位号录入结果（带 detail，写 t_nfcpatrol_records_1）
-    @Transactional
-    @PostMapping(value = "/addRecord3")
-    public Result<?> addRecord3(@RequestParam(name = "rfid") String rfid, @RequestParam(name = "person") String person, @RequestParam(name = "deptid") String deptid, @RequestParam(name = "json") String json) {
-        return saveDetailRecord(rfid, person, deptid, json);
-    }
-
-    @Data
-    public static class VExp {
-        private TNFCPatrolRecords records;
-        private ArrayList<KV<String, PositionForm>> detail = new ArrayList<>();
-    }
-
-    @Transactional
-    @PostMapping(value = "/queryExp")
-    public Result<?> queryExp(@RequestParam(name = "recordid") int recordid) {
-        var r = recordsDao.query(recordid);
-        if (r == null) {
-            return Result.fail("未找到该巡检记录：" + recordid);
+                TNFCPatrolRecordDetail detail = new TNFCPatrolRecordDetail();
+                detail.setRecord_id(record.getId());
+                detail.setMpid(item.getMpid());
+                detail.setAttrid(item.getAttrid());
+                detail.setMeasure_value(item.getMeasureValue());
+                detail.setStand_value(standValue);
+                detail.setCompare_method(compareMethod);
+                detail.setIs_abnormal(isAbnormal);
+                recordDetailDao.insert(detail);
+            }
         }
 
-        VExp exp = new VExp();
-        exp.setRecords(r);
-
-        ArrayList<KV<String, PositionForm>> list = new ArrayList<>();
-        var detail = r.getDetail() != null ? r.getDetail() : Collections.emptyMap();
-        for (var entry : detail.entrySet()) {
-            var one = new KV(entry.getKey(), entry.getValue());
-            list.add(one);
-        }
-        exp.setDetail(list);
-        return Result.success(exp);
-    }
-
-    @Transactional
-    @PostMapping(value = "/testArray")
-    public Result<?> testArray() {
-        ArrayList<String> ls = new ArrayList<>();
-        ls.add("1");
-        ls.add("2");
-        int r = lineDao.updatePoints(11, ls);
-        return Result.success(r > 0);
-    }
-
-    @Transactional
-    @PostMapping(value = "/testArray1")
-    public Result<?> testArray1() {
-        var r = lineDao.queryById(11);
-        return Result.success(r);
-    }
-
-    @Transactional
-    @PostMapping(value = "/getStat")
-    public Result<?> getStat(@RequestParam(name = "zzId", required = false) String zzId, @RequestParam(name = "queryByStatus", required = false, defaultValue = "4") Integer queryByStatus, @RequestParam(name = "queryBegin", required = false) String queryBegin, @RequestParam(name = "queryEnd", required = false) String queryEnd) {
-        Date beginDt, endDt;
-        if (StrUtil.isEmpty(queryBegin)) {
-            Calendar calendar = Calendar.getInstance(TimeZone.getTimeZone("GMT+8"));
-            calendar.setTime(new Date());
-            calendar.add(Calendar.DAY_OF_MONTH, -1);  // 减去1天
-            queryBegin = new SimpleDateFormat("yyyy-MM-dd").format(calendar.getTime());
-        }
-        beginDt = DateUtil.parse(queryBegin, "yyyy-MM-dd");
-        Calendar calendar1 = Calendar.getInstance(TimeZone.getTimeZone("GMT+8"));
-        calendar1.setTime(beginDt);
-        calendar1.add(Calendar.HOUR, 1);
-        beginDt = calendar1.getTime();
-
-        if (StrUtil.isEmpty(queryEnd)) {
-            Calendar calendar = Calendar.getInstance(TimeZone.getTimeZone("GMT+8"));
-            calendar.setTime(new Date());
-            queryEnd = new SimpleDateFormat("yyyy-MM-dd").format(calendar.getTime());
-        }
-
-        endDt = DateUtil.parse(queryEnd, "yyyy-MM-dd");
-        endDt.setTime(endDt.getTime() + 24 * 3600 * 1000 - 1);
-
-        var sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-        var begin = sdf.format(beginDt);
-        var end = sdf.format(endDt);
-
-        ArrayList<String> zzIds = new ArrayList<>();
-        zzIds.add(zzId);
-
-        List<KV<String, Long>> kvList1 = new ArrayList<>();
-        var idArray = new ArrayList<String>();
-        var allIdArray = new ArrayList<String>();
-        var depts = deptDao.queryAll(zzId);
-        for (var dept : depts) {
-            idArray.clear();
-            idArray.add(dept.getId());
-            allIdArray.add(dept.getId());
-
-            long total = recordsDao.querySeriesCount(zzIds, idArray, queryByStatus, begin, end);
-            kvList1.add(new KV<>(dept.getName(), total));
-        }
-
-        List<KV<Integer, String>> statusList = new ArrayList<>();
-        statusList.add(new KV<>(2, "巡检中"));
-        statusList.add(new KV<>(3, "已完成"));
-        statusList.add(new KV<>(4, "漏检"));
-        // todo 状态为5的未完成其实应该也算作漏检，这里未做处理
-
-        List<KV<String, Long>> kvList2 = new ArrayList<>();
-        for (var st : statusList) {
-            long total = recordsDao.querySeriesCount(zzIds, allIdArray, st.key, begin, end);
-            kvList2.add(new KV<>(st.value, total));
-        }
-
-        Map<String, List<KV<String, Long>>> map = new HashMap<>();
-        map.put("left", kvList1);
-        map.put("right", kvList2);
-        return Result.success(map);
+        TNFCPatrolPoint updatedPoint = pointDao.queryById(dto.getRfid());
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("recordId", record.getId());
+        resp.put("rfid", dto.getRfid());
+        resp.put("scancount", updatedPoint != null ? updatedPoint.getScancount() : null);
+        resp.put("abnormalCnt", abnormalCnt);
+        return Result.success(resp);
     }
 }

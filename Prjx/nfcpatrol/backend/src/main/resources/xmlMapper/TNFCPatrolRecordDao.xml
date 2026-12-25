@@ -1,328 +1,328 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<!-- mapper namespace作用是：代码和xml进行关联 -->
-<!-- https://blog.csdn.net/xu962336414/article/details/105624371 -->
 <mapper namespace="com.smlj.nfcpatrol.logic.o.vo.table.dao.TNFCPatrolRecordDao">
-   <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
-      insert into nfcpatrol.t_nfcpatrol_record (rfid
-         , dotime
-         , person
-         , content
-         , errornum
-         , deptid)
-      values (#{item.rfid},
-         #{item.dotime},
-         #{item.person},
-         #{item.content},
-         ${item.errornum},
-         #{item.deptid})
-   </insert>
+    <insert id="insert" useGeneratedKeys="true" keyProperty="item.id" keyColumn="id">
+        INSERT INTO public.t_nfcpatrol_record (rfid, dotime, userid, username, deptid, is_deleted)
+        VALUES (#{item.rfid}, #{item.dotime}, #{item.userid}, #{item.username}, #{item.deptid}, FALSE)
+    </insert>
 
-   <select id="queryAll" resultType="com.smlj.nfcpatrol.logic.o.vo.table.entity.TNFCPatrolRecord">
-      select * from nfcpatrol.t_nfcpatrol_record where 1 = 1
-      <if test="queryByPerson != null and queryByPerson != ''">
-         and person LIKE CONCAT('%', #{queryByPerson}, '%')
-      </if>
-      <if test="rfid != null and rfid != ''">
-         and rfid = #{rfid}
-      </if>
-      <if test="queryBegin != null and queryBegin != ''">
-         and #{queryBegin}::timestamp &lt;= (dotime::timestamp)
-      </if>
-      <if test="queryEnd != null and queryEnd != ''">
-         and (dotime::timestamp) &lt;= #{queryEnd}::timestamp
-      </if>
-      order by dotime desc
-   </select>
-
-    <select id="querySeries" resultType="com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.VNFCPatrolLineRecord">
+    <!-- 通用巡检周期聚合 CTE，对齐到 queryBegin 当天 00:00:00，按 cycle（小时）拆分 -->
+    <sql id="cycleStatsCte">
         WITH time_range AS (
             SELECT
-            #{queryBegin}::timestamp AS begin_time,
-            #{queryEnd}::timestamp AS end_time
+                #{queryBegin}::timestamp AS begin_time,
+                #{queryEnd}::timestamp AS end_time
+        ),
+        line_points AS (
+            SELECT
+                l.lineid,
+                l.linename,
+                l.zzid,
+                z.name AS zzname,
+                l.cycle,
+                COUNT(p.rfid)::int AS total_cnt
+            FROM public.t_nfcpatrol_line l
+            INNER JOIN public.t_nfcpatrol_zz z ON z.id = l.zzid AND z.is_deleted = FALSE
+            INNER JOIN public.t_nfcpatrol_point p ON p.lineid = l.lineid AND p.is_deleted = FALSE
+            WHERE l.is_deleted = FALSE
+            <if test="zzid != null and zzid != ''">
+                AND l.zzid = #{zzid}
+            </if>
+            GROUP BY l.lineid, l.linename, l.zzid, z.name, l.cycle
         ),
         patrol_cycles AS (
             SELECT
-            l.id AS line_id,
-            l.linename,
-            l.linenum,
-            l.zzid,
-            l.pointids,
-            l.begintime,
-            l.cycle,
-            ARRAY_LENGTH(l.pointids, 1) AS total_points,
-            gs.cycle_index AS cycle_index,
-            GREATEST(l.begintime, trr.begin_time) + (gs.cycle_index * (l.cycle || ' hours')::interval) AS cycle_start_time,
-            GREATEST(l.begintime, trr.begin_time) + ((gs.cycle_index + 1) * (l.cycle || ' hours')::interval) - interval '1 second'AS cycle_end_time
-        FROM nfcpatrol.t_nfcpatrol_line l
-        CROSS JOIN time_range trr
-        CROSS JOIN LATERAL (
-            SELECT generate_series(
-                0,
-                FLOOR(EXTRACT(EPOCH FROM (LEAST(trr.end_time, now()) - GREATEST(l.begintime, trr.begin_time))) / (l.cycle * 3600))::int
-            ) AS cycle_index
-        ) gs
-        WHERE l.deleted = false
-            AND ARRAY_LENGTH(l.pointids, 1) > 0
-            AND (l.begintime::timestamp) &lt;= (trr.end_time::timestamp)
-            <if test="zzIds != null and zzIds.size() > 0">
-                AND zzid IN
-                <foreach collection="zzIds" item="oneid" open="(" close=")" separator=",">
-                    #{oneid}
-                </foreach>
-            </if>
+                lp.lineid,
+                lp.linename,
+                lp.zzid,
+                lp.zzname,
+                lp.cycle,
+                lp.total_cnt,
+                gs.cycle_index,
+                tr.begin_time + (gs.cycle_index * lp.cycle * INTERVAL '1 hour') AS cycle_start_time,
+                tr.begin_time + ((gs.cycle_index + 1) * lp.cycle * INTERVAL '1 hour') - INTERVAL '1 second' AS cycle_end_time
+            FROM line_points lp
+            CROSS JOIN time_range tr
+            CROSS JOIN LATERAL (
+                SELECT generate_series(
+                    0,
+                    FLOOR(EXTRACT(EPOCH FROM (LEAST(tr.end_time, #{nowTime}::timestamp) - tr.begin_time)) / (lp.cycle * 3600.0))::int
+                ) AS cycle_index
+            ) gs
+            WHERE LEAST(tr.end_time, #{nowTime}::timestamp) >= tr.begin_time
         ),
-        cycle_points AS (
+        cycle_records AS (
             SELECT
-                pc.line_id,
+                pc.lineid,
                 pc.cycle_index,
-                pc.cycle_start_time,
-                pc.cycle_end_time,
-                unnest(pc.pointids) AS point_id,
-                pc.linename,
-                pc.linenum,
-                pc.zzid,
-                pc.cycle,
-                pc.total_points
-            FROM patrol_cycles pc
-        ),
-        patrol_records AS (
-            SELECT DISTINCT ON (cp.line_id, cp.cycle_index, r.rfid)
-                cp.line_id,
-                cp.cycle_index,
+                r.id AS record_id,
                 r.rfid,
-                r.person,
+                r.dotime,
+                r.username,
                 r.deptid,
-                r.dotime
-            FROM cycle_points cp
-            INNER JOIN nfcpatrol.t_nfcpatrol_record r
-                ON r.rfid = cp.point_id
-                AND r.dotime BETWEEN cp.cycle_start_time AND cp.cycle_end_time
-            ORDER BY cp.line_id, cp.cycle_index, r.rfid, r.dotime DESC
-        ),
-        cycle_patrol_stats AS (
-            SELECT
-                pc.line_id,
-                pc.linename,
-                pc.linenum,
-                pc.zzid,
-                pc.cycle,
-                pc.cycle_index,
-                pc.cycle_start_time,
-                pc.cycle_end_time,
-                pc.total_points,
-                COUNT(DISTINCT pr.rfid) AS checked_points,
-                STRING_AGG(DISTINCT pr.person, ', ') AS patrol_persons,
-                (ARRAY_AGG(pr.deptid ORDER BY pr.dotime DESC))[1] AS last_deptid
+                EXISTS (
+                    SELECT 1 FROM public.t_nfcpatrol_record_detail rd
+                    WHERE rd.record_id = r.id AND rd.is_abnormal = TRUE
+                ) AS rec_has_abnormal,
+                (
+                    SELECT COUNT(*)::int FROM public.t_nfcpatrol_record_detail rd
+                    WHERE rd.record_id = r.id AND rd.is_abnormal = TRUE
+                ) AS rec_abnormal_cnt
             FROM patrol_cycles pc
-            LEFT JOIN patrol_records pr
-                ON pr.line_id = pc.line_id
-                AND pr.cycle_index = pc.cycle_index
-            GROUP BY
-                pc.line_id,
+            INNER JOIN public.t_nfcpatrol_point p
+                ON p.lineid = pc.lineid AND p.is_deleted = FALSE
+            INNER JOIN public.t_nfcpatrol_record r
+                ON r.rfid = p.rfid
+                AND r.is_deleted = FALSE
+                AND r.dotime BETWEEN pc.cycle_start_time AND pc.cycle_end_time
+        ),
+        cycle_agg AS (
+            SELECT
+                pc.lineid,
                 pc.linename,
-                pc.linenum,
                 pc.zzid,
+                pc.zzname,
                 pc.cycle,
-                pc.cycle_index,
                 pc.cycle_start_time,
                 pc.cycle_end_time,
-                pc.total_points
+                pc.total_cnt,
+                COUNT(DISTINCT cr.rfid)::int AS checked_cnt,
+                (ARRAY_AGG(cr.deptid ORDER BY cr.dotime DESC) FILTER (WHERE cr.deptid IS NOT NULL))[1] AS last_deptid,
+                STRING_AGG(DISTINCT cr.username, '、' ORDER BY cr.username) AS usernames,
+                COALESCE(BOOL_OR(cr.rec_has_abnormal), FALSE) AS has_abnormal,
+                COALESCE(SUM(cr.rec_abnormal_cnt), 0)::int AS abnormal_cnt
+            FROM patrol_cycles pc
+            LEFT JOIN cycle_records cr
+                ON cr.lineid = pc.lineid AND cr.cycle_index = pc.cycle_index
+            GROUP BY
+                pc.lineid,
+                pc.linename,
+                pc.zzid,
+                pc.zzname,
+                pc.cycle,
+                pc.cycle_start_time,
+                pc.cycle_end_time,
+                pc.total_cnt
         ),
-        final_result AS (
+        final_tasks AS (
             SELECT
-                cps.line_id as lineid,
-                cps.linename,
-                cps.zzid,
-                cps.cycle,
-                COALESCE(cps.last_deptid, '/') as deptid,
+                ca.lineid,
+                ca.linename,
+                ca.zzid,
+                ca.zzname,
+                ca.cycle,
+                COALESCE(ca.last_deptid, '/') AS deptid,
                 COALESCE(d.name, '/') AS deptname,
-                cps.cycle_start_time,
-                cps.cycle_end_time,
-                COALESCE(cps.patrol_persons, '/') AS patrol_person,
-                cps.checked_points AS checked_cnt,
-                cps.total_points AS total_cnt,
+                COALESCE(ca.usernames, '/') AS usernames,
+                ca.cycle_start_time AS cycleStartTime,
+                ca.cycle_end_time AS cycleEndTime,
+                ca.checked_cnt AS checkedCnt,
+                ca.total_cnt AS totalCnt,
+                ca.has_abnormal AS hasAbnormal,
+                ca.abnormal_cnt AS abnormalCnt,
                 CASE
-                    WHEN CURRENT_TIMESTAMP BETWEEN cps.cycle_start_time AND cps.cycle_end_time THEN
-                    CASE
-                        WHEN cps.checked_points = 0 THEN 1
-                        WHEN cps.checked_points &lt; cps.total_points THEN 2
-                        ELSE 3
-                    END
-
-                    WHEN cps.cycle_end_time &lt; CURRENT_TIMESTAMP THEN
+                    WHEN ca.checked_cnt >= ca.total_cnt THEN 3
+                    WHEN #{nowTime}::timestamp BETWEEN ca.cycle_start_time AND ca.cycle_end_time THEN
                         CASE
-                        WHEN cps.checked_points = 0 THEN 4
-                        WHEN cps.checked_points &lt; cps.total_points THEN 4
-                        ELSE 3
-                    END
-
-                    ELSE 6
+                            WHEN ca.checked_cnt = 0 THEN 1
+                            ELSE 2
+                        END
+                    WHEN ca.cycle_end_time &lt; #{nowTime}::timestamp THEN 4
+                    ELSE 1
                 END AS status
-            FROM cycle_patrol_stats cps
-            LEFT JOIN nfcpatrol.t_nfcpatrol_dept d
-            ON d.id = cps.last_deptid
+            FROM cycle_agg ca
+            LEFT JOIN public.t_nfcpatrol_dept d ON d.id = ca.last_deptid AND d.is_deleted = FALSE
         )
+    </sql>
 
-        SELECT * FROM final_result
+    <select id="queryTaskList" resultType="com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.PatrolTaskVO">
+        <include refid="cycleStatsCte"/>
+        SELECT
+            lineid, linename, zzid, zzname, cycle,
+            deptid, deptname, usernames,
+            cycleStartTime, cycleEndTime,
+            checkedCnt, totalCnt, status,
+            hasAbnormal, abnormalCnt
+        FROM final_tasks
         <where>
-            <if test="queryByStatus != null">
-                status = ${queryByStatus}
+            <if test="status != null">
+                AND status = #{status}
             </if>
-            <if test="queryByDeptIdArray != null and queryByDeptIdArray.size() > 0">
-                AND (deptid IN
-                <foreach collection="queryByDeptIdArray" item="oneid" open="(" separator="," close=")">
-                    #{oneid}
-                </foreach>
-                OR deptid = '/')
+            <if test="deptid != null and deptid != ''">
+                AND deptid = #{deptid}
             </if>
         </where>
-        ORDER BY linename, cycle_start_time DESC
+        ORDER BY cycleStartTime DESC, zzid ASC, lineid ASC
     </select>
 
-   <select id="queryPointRecordCntOfLine" resultType="java.lang.Integer">
-      SELECT COUNT(DISTINCT rfid) as cnt FROM nfcpatrol.t_nfcpatrol_record
-      WHERE
-         (rfid IN (SELECT UNNEST(pointids) FROM nfcpatrol.t_nfcpatrol_line WHERE id = ${lineid}))
-
-      <if test="queryBegin != null and queryBegin != ''">
-         and #{queryBegin}::timestamp &lt;= (dotime::timestamp)
-      </if>
-      <if test="queryEnd != null and queryEnd != ''">
-         and (dotime::timestamp) &lt;= #{queryEnd}::timestamp
-      </if>
-   </select>
-
-    <select id="querySeriesCount" resultType="java.lang.Integer">
+    <select id="queryAllTasksForStats" resultType="com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.PatrolTaskVO">
         WITH time_range AS (
             SELECT
-            #{queryBegin}::timestamp AS begin_time,
-            #{queryEnd}::timestamp AS end_time
+                #{queryBegin}::timestamp AS begin_time,
+                #{queryEnd}::timestamp AS end_time
+        ),
+        line_points AS (
+            SELECT
+                l.lineid,
+                l.zzid,
+                l.cycle,
+                COUNT(p.rfid)::int AS total_cnt
+            FROM public.t_nfcpatrol_line l
+            INNER JOIN public.t_nfcpatrol_point p ON p.lineid = l.lineid AND p.is_deleted = FALSE
+            WHERE l.is_deleted = FALSE
+            GROUP BY l.lineid, l.zzid, l.cycle
         ),
         patrol_cycles AS (
             SELECT
-            l.id AS line_id,
-            l.zzid,
-            l.pointids,
-            l.begintime,
-            l.cycle,
-            ARRAY_LENGTH(l.pointids, 1) AS total_points,
-            gs.cycle_index AS cycle_index,
-            GREATEST(l.begintime, trr.begin_time) + (gs.cycle_index * (l.cycle || ' hours')::interval) AS cycle_start_time,
-            GREATEST(l.begintime, trr.begin_time) + ((gs.cycle_index + 1) * (l.cycle || ' hours')::interval) - interval '1 second'AS cycle_end_time
-            FROM nfcpatrol.t_nfcpatrol_line l
-            CROSS JOIN time_range trr
+                lp.lineid,
+                lp.zzid,
+                lp.cycle,
+                lp.total_cnt,
+                gs.cycle_index,
+                tr.begin_time + (gs.cycle_index * lp.cycle * INTERVAL '1 hour') AS cycle_start_time,
+                tr.begin_time + ((gs.cycle_index + 1) * lp.cycle * INTERVAL '1 hour') - INTERVAL '1 second' AS cycle_end_time
+            FROM line_points lp
+            CROSS JOIN time_range tr
             CROSS JOIN LATERAL (
-            SELECT generate_series(
-            0,
-            FLOOR(EXTRACT(EPOCH FROM (LEAST(trr.end_time, now()) - GREATEST(l.begintime, trr.begin_time))) / (l.cycle * 3600))::int
-            ) AS cycle_index
+                SELECT generate_series(
+                    0,
+                    FLOOR(EXTRACT(EPOCH FROM (LEAST(tr.end_time, #{nowTime}::timestamp) - tr.begin_time)) / (lp.cycle * 3600.0))::int
+                ) AS cycle_index
             ) gs
-            WHERE l.deleted = false
-            AND ARRAY_LENGTH(l.pointids, 1) > 0
-            AND (l.begintime::timestamp) &lt;= (trr.end_time::timestamp)
-            <if test="zzIds != null and zzIds.size() > 0">
-                AND zzid IN
-                <foreach collection="zzIds" item="oneid" open="(" close=")" separator=",">
-                    #{oneid}
-                </foreach>
-            </if>
+            WHERE LEAST(tr.end_time, #{nowTime}::timestamp) >= tr.begin_time
         ),
-        cycle_points AS (
+        cycle_records AS (
             SELECT
-            pc.line_id,
-            pc.cycle_index,
-            pc.cycle_start_time,
-            pc.cycle_end_time,
-            unnest(pc.pointids) AS point_id,
-            pc.zzid,
-            pc.cycle,
-            pc.total_points
-            FROM patrol_cycles pc
-        ),
-        patrol_records AS (
-            SELECT DISTINCT ON (cp.line_id, cp.cycle_index, r.rfid)
-            cp.line_id,
-            cp.cycle_index,
-            r.rfid,
-            r.person,
-            r.deptid,
-            r.dotime
-            FROM cycle_points cp
-            INNER JOIN nfcpatrol.t_nfcpatrol_record r
-            ON r.rfid = cp.point_id
-            AND r.dotime BETWEEN cp.cycle_start_time AND cp.cycle_end_time
-            ORDER BY cp.line_id, cp.cycle_index, r.rfid, r.dotime DESC
-        ),
-        cycle_patrol_stats AS (
-            SELECT
-                pc.line_id,
-                pc.zzid,
-                pc.cycle,
+                pc.lineid,
                 pc.cycle_index,
+                r.rfid,
+                r.dotime,
+                r.deptid
+            FROM patrol_cycles pc
+            INNER JOIN public.t_nfcpatrol_point p ON p.lineid = pc.lineid AND p.is_deleted = FALSE
+            INNER JOIN public.t_nfcpatrol_record r
+                ON r.rfid = p.rfid
+                AND r.is_deleted = FALSE
+                AND r.dotime BETWEEN pc.cycle_start_time AND pc.cycle_end_time
+        ),
+        cycle_agg AS (
+            SELECT
+                pc.lineid,
+                pc.zzid,
                 pc.cycle_start_time,
                 pc.cycle_end_time,
-                pc.total_points,
-                COUNT(DISTINCT pr.rfid) AS checked_points,
-                (ARRAY_AGG(pr.deptid ORDER BY pr.dotime DESC))[1] AS last_deptid
+                pc.total_cnt,
+                COUNT(DISTINCT cr.rfid)::int AS checked_cnt,
+                (ARRAY_AGG(cr.deptid ORDER BY cr.dotime DESC) FILTER (WHERE cr.deptid IS NOT NULL))[1] AS last_deptid
             FROM patrol_cycles pc
-            LEFT JOIN patrol_records pr
-            ON pr.line_id = pc.line_id
-            AND pr.cycle_index = pc.cycle_index
-            GROUP BY
-                pc.line_id,
-                pc.zzid,
-                pc.cycle,
-                pc.cycle_index,
-                pc.cycle_start_time,
-                pc.cycle_end_time,
-                pc.total_points
-        ),
-        final_result AS (
-            SELECT
-                cps.line_id as lineid,
-                cps.zzid,
-                cps.cycle,
-                COALESCE(cps.last_deptid, '/') as deptid,
-                COALESCE(d.name, '/') AS deptname,
-                cps.cycle_start_time,
-                cps.cycle_end_time,
-                cps.checked_points AS checked_cnt,
-                cps.total_points AS total_cnt,
-            CASE
-            WHEN CURRENT_TIMESTAMP BETWEEN cps.cycle_start_time AND cps.cycle_end_time THEN
-            CASE
-            WHEN cps.checked_points = 0 THEN 1
-            WHEN cps.checked_points &lt; cps.total_points THEN 2
-            ELSE 3
-            END
-
-            WHEN cps.cycle_end_time &lt; CURRENT_TIMESTAMP THEN
-            CASE
-            WHEN cps.checked_points = 0 THEN 4
-            WHEN cps.checked_points &lt; cps.total_points THEN 4
-            ELSE 3
-            END
-
-            ELSE 6
-            END AS status
-            FROM cycle_patrol_stats cps
-            LEFT JOIN nfcpatrol.t_nfcpatrol_dept d
-            ON d.id = cps.last_deptid
+            LEFT JOIN cycle_records cr
+                ON cr.lineid = pc.lineid AND cr.cycle_index = pc.cycle_index
+            GROUP BY pc.lineid, pc.zzid, pc.cycle_start_time, pc.cycle_end_time, pc.total_cnt
         )
+        SELECT
+            ca.lineid,
+            ca.zzid,
+            ca.last_deptid AS deptid,
+            ca.checked_cnt AS checkedCnt,
+            ca.total_cnt AS totalCnt,
+            CASE
+                WHEN ca.checked_cnt >= ca.total_cnt THEN 3
+                WHEN #{nowTime}::timestamp BETWEEN ca.cycle_start_time AND ca.cycle_end_time THEN
+                    CASE
+                        WHEN ca.checked_cnt = 0 THEN 1
+                        ELSE 2
+                    END
+                WHEN ca.cycle_end_time &lt; #{nowTime}::timestamp THEN 4
+                ELSE 1
+            END AS status
+        FROM cycle_agg ca
+    </select>
 
-        SELECT COUNT(*) FROM final_result
-        <where>
-            <if test="queryByStatus != null">
-                status = ${queryByStatus}
-            </if>
-            <if test="queryByDeptIdArray != null and queryByDeptIdArray.size() > 0">
-                AND (deptid IN
-                <foreach collection="queryByDeptIdArray" item="oneid" open="(" separator="," close=")">
-                    #{oneid}
-                </foreach>
-                OR deptid = '/')
-            </if>
-        </where>
+    <select id="queryTaskPoints" resultType="com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.PatrolPointStatusVO">
+        SELECT
+            p.rfid,
+            p.pointname,
+            p.pointpos,
+            p.pointaddr,
+            p.scancount,
+            (lr.id IS NOT NULL) AS checked,
+            lr.id AS recordId,
+            lr.dotime,
+            lr.userid,
+            COALESCE(lr.username, '/') AS username,
+            COALESCE(lr.deptid, '/') AS deptid,
+            COALESCE(d.name, '/') AS deptname,
+            COALESCE(ab.abnormal_cnt, 0) > 0 AS hasAbnormal,
+            COALESCE(ab.abnormal_cnt, 0)::int AS abnormalCnt
+        FROM public.t_nfcpatrol_point p
+        LEFT JOIN LATERAL (
+            SELECT r.id, r.dotime, r.userid, r.username, r.deptid
+            FROM public.t_nfcpatrol_record r
+            WHERE r.rfid = p.rfid
+              AND r.is_deleted = FALSE
+              AND r.dotime BETWEEN #{cycleStart}::timestamp AND #{cycleEnd}::timestamp
+            ORDER BY r.dotime DESC
+            LIMIT 1
+        ) lr ON TRUE
+        LEFT JOIN public.t_nfcpatrol_dept d ON d.id = lr.deptid AND d.is_deleted = FALSE
+        LEFT JOIN LATERAL (
+            SELECT COUNT(*)::int AS abnormal_cnt
+            FROM public.t_nfcpatrol_record_detail rd
+            WHERE rd.record_id = lr.id AND rd.is_abnormal = TRUE
+        ) ab ON TRUE
+        WHERE p.lineid = #{lineid} AND p.is_deleted = FALSE
+        ORDER BY p.rfid
+    </select>
+
+    <select id="queryZzRecordAbnormalStats" resultType="com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.ZzDeptAbnormalStatVO">
+        WITH rec_agg AS (
+            SELECT
+                l.zzid,
+                r.deptid,
+                r.id AS record_id,
+                COUNT(rd.id)::int AS detail_cnt,
+                COUNT(rd.id) FILTER (WHERE rd.is_abnormal = TRUE)::int AS abnormal_detail_cnt
+            FROM public.t_nfcpatrol_record r
+            INNER JOIN public.t_nfcpatrol_point p ON p.rfid = r.rfid AND p.is_deleted = FALSE
+            INNER JOIN public.t_nfcpatrol_line l ON l.lineid = p.lineid AND l.is_deleted = FALSE
+            LEFT JOIN public.t_nfcpatrol_record_detail rd ON rd.record_id = r.id
+            WHERE r.is_deleted = FALSE
+              AND r.dotime BETWEEN #{queryBegin}::timestamp AND #{queryEnd}::timestamp
+            GROUP BY l.zzid, r.deptid, r.id
+        )
+        SELECT
+            zzid,
+            deptid,
+            COUNT(*)::int AS totalRecords,
+            COUNT(*) FILTER (WHERE abnormal_detail_cnt > 0)::int AS abnormalRecords,
+            COALESCE(SUM(detail_cnt), 0)::int AS totalDetailCnt,
+            COALESCE(SUM(abnormal_detail_cnt), 0)::int AS abnormalDetailCnt
+        FROM rec_agg
+        GROUP BY zzid, deptid
+    </select>
+
+    <select id="queryRecordsByRfid" resultType="com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.PatrolDeviceRecordVO">
+        SELECT
+            r.id AS recordId,
+            r.rfid,
+            r.dotime,
+            r.userid,
+            COALESCE(r.username, '/') AS username,
+            COALESCE(r.deptid, '/') AS deptid,
+            COALESCE(d.name, '/') AS deptname,
+            COALESCE(dt.detail_cnt, 0)::int AS detailCnt,
+            COALESCE(dt.abnormal_cnt, 0)::int AS abnormalCnt,
+            (COALESCE(dt.abnormal_cnt, 0) > 0) AS hasAbnormal
+        FROM public.t_nfcpatrol_record r
+        LEFT JOIN public.t_nfcpatrol_dept d ON d.id = r.deptid AND d.is_deleted = FALSE
+        LEFT JOIN LATERAL (
+            SELECT
+                COUNT(*)::int AS detail_cnt,
+                COUNT(*) FILTER (WHERE rd.is_abnormal = TRUE)::int AS abnormal_cnt
+            FROM public.t_nfcpatrol_record_detail rd
+            WHERE rd.record_id = r.id
+        ) dt ON TRUE
+        WHERE r.rfid = #{rfid} AND r.is_deleted = FALSE
+        ORDER BY r.dotime DESC, r.id DESC
     </select>
 </mapper>

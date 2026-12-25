@@ -12,14 +12,11 @@ public class TNFCPatrolLine implements Serializable {
     // @Serial
     // private static final long serialVersionUID = 1;
 
-    private int id; // 自增id
-    private String linenum;
+    private Integer lineid; // 巡检路线id
     private String linename;
-    private Date createtime;
-    private String[] pointids;
 
-    private String zzid; // 部门
-    private float cycle; // 巡检周期
-    private Date begintime; // 该路线巡检开始时间
+    private String zzid; // 所属分厂id
+    private Integer cycle; // 巡检周期(单位h)
+    private Boolean is_deleted;
 }
 

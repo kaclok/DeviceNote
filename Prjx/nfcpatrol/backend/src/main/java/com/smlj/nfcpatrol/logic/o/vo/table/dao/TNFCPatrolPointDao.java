@@ -1,5 +1,7 @@
 package com.smlj.nfcpatrol.logic.o.vo.table.dao;
 
+import com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.PatrolDeviceAttrVO;
+import com.smlj.nfcpatrol.logic.o.vo.logic_entity.nfcpatrol.PatrolDeviceVO;
 import com.smlj.nfcpatrol.logic.o.vo.table.entity.TNFCPatrolPoint;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -10,25 +12,23 @@ import java.util.ArrayList;
 @Mapper
 @Repository
 public interface TNFCPatrolPointDao {
-    int insert(@Param("item") TNFCPatrolPoint item);
+    int exist(@Param("rfid") String rfid);
 
-    int delete(@Param("rfid") String rfid);
+    int incrementScanCount(@Param("rfid") String rfid);
 
-    int deleteFromLine(@Param("rfid") String rfid);
+    ArrayList<TNFCPatrolPoint> queryAll(@Param("queryByName") String queryByName,
+                                        @Param("queryByRfId") String queryByRfId,
+                                        @Param("lineid") Integer lineid);
 
-    int exist(@Param("id") String id);
+    TNFCPatrolPoint queryById(@Param("rfid") String rfid);
 
-    int updateBase(@Param("item") TNFCPatrolPoint item);
+    ArrayList<PatrolDeviceVO> queryDevicesByZz(@Param("zzid") String zzid,
+                                               @Param("lineid") Integer lineid,
+                                               @Param("queryByName") String queryByName,
+                                               @Param("queryByRfId") String queryByRfId,
+                                               @Param("deviceStatus") String deviceStatus);
 
-    int updateLineId(@Param("rfid") String rfid, @Param("lineid") Integer lineid);
+    PatrolDeviceVO queryDeviceSummary(@Param("rfid") String rfid);
 
-    ArrayList<TNFCPatrolPoint> queryAll(@Param("queryByNum") String queryByNum,
-                                        @Param("queryByName") String queryByName,
-                                        @Param("queryByRfId") String queryByRfId);
-
-    ArrayList<TNFCPatrolPoint> queryUnused(@Param("queryByNum") String queryByNum,
-                                        @Param("queryByName") String queryByName,
-                                        @Param("queryByRfId") String queryByRfId);
-
-    TNFCPatrolPoint queryById(@Param("id") String id);
+    ArrayList<PatrolDeviceAttrVO> queryDeviceLatestAttrs(@Param("rfid") String rfid);
 }

@@ -7,7 +7,6 @@ import com.smlj.nfcpatrol.core.configurer.SignInterceptor;
 import com.smlj.nfcpatrol.core.o.converter.Long2Date;
 import com.smlj.nfcpatrol.core.o.converter.String2Date;
 import com.smlj.nfcpatrol.core.o.converter.StringToKV;
-import com.smlj.nfcpatrol.logic.o.vo.converter.StringToTDeviceRecord;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Configuration;
@@ -32,7 +31,6 @@ import java.util.List;
 @RequiredArgsConstructor
 @Configuration
 public class RegistryOf implements WebMvcConfigurer {
-    private final TokenInterceptor tokenInterceptor;
     private final SignInterceptor signInterceptor;
     /*private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
@@ -54,8 +52,6 @@ public class RegistryOf implements WebMvcConfigurer {
     public void addFormatters(FormatterRegistry registry) {
         // todo 为什么总是失败?
         //registry.addConverter(new StringTo<KV>(KV.class));
-
-        registry.addConverter(new StringToTDeviceRecord());
 
         registry.addConverter(new StringToKV<Long, Float>());
         registry.addConverter(new StringToKV<Long, String>());
@@ -83,15 +79,10 @@ public class RegistryOf implements WebMvcConfigurer {
         /*var i = registry.addInterceptor(signInterceptor);
         i.addPathPatterns("/train/**");*/
 
-        // 1、 处理token校验问题（cghtz 与 cbs 两个账号域，TokenInterceptor 内按 JWT realm 隔离）
-        var i = registry.addInterceptor(tokenInterceptor);
-        i.addPathPatterns("/cghtz/**", "/cbs/**");
-        i.excludePathPatterns("/cghtz/account/login", "/cbs/login", "/x/getRefreshToken", "/x/getAccessToken", "/x/refreshAccessToken", "/swagger-ui/*");
-
         // 2、处理参数校验问题
         var si = registry.addInterceptor(signInterceptor);
-        si.addPathPatterns("/cghtz/**");
-        si.excludePathPatterns("/cghtz/account/login", "/x/getRefreshToken", "/x/getAccessToken", "/x/refreshAccessToken", "/swagger-ui/*");
+        si.addPathPatterns("/nfcpatrol/**");
+        si.excludePathPatterns("/nfcpatrol/account/login", "/x/getRefreshToken", "/x/getAccessToken", "/x/refreshAccessToken", "/swagger-ui/*");
     }
 
     // 用于处理接收消息 和 发送消息，比如将接收的消息转换为json, 侧重于处理消息
