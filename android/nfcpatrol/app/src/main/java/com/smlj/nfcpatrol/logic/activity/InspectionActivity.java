@@ -67,10 +67,8 @@ public class InspectionActivity extends AppCompatActivity {
     private TNFCPatrolPoint point;
     private Call<PageSerializable<TNFCPatrolPosition>> call;
 
-    private String person;
+    private String userId;
     private String deptId;
-    private String lineName;
-    private TextView tvOperator;
     private TextView tvProgress;
 
     /**
@@ -146,9 +144,8 @@ public class InspectionActivity extends AppCompatActivity {
             point = (TNFCPatrolPoint) getIntent().getSerializableExtra("point");
         }
 
-        person = UserSession.person(this);
+        userId = UserSession.userId(this);
         deptId = UserSession.deptId(this);
-        lineName = getIntent().getStringExtra("lineName");
 
         initHeader();
 
@@ -161,30 +158,20 @@ public class InspectionActivity extends AppCompatActivity {
     }
 
     /**
-     * 页头展示：巡检路线名/巡检点名，第二行 操作者：装置/班组/姓名。
+     * 页头展示：与路线列表、巡检点列表一致——操作者路径（装置/班组/工号）在前，
+     * 下方附加巡检路线名/巡检点名。
      */
     @SuppressLint("SetTextI18n")
     private void initHeader() {
-        TextView tvLineName = findViewById(R.id.tvLineName);
-        tvOperator = findViewById(R.id.tvOperator);
+        TextView tvTitle = findViewById(R.id.tv_title);
+        TextView tvLineMeta = findViewById(R.id.tv_line_meta);
         tvProgress = findViewById(R.id.tvProgress);
+
+        tvTitle.setText(UserSession.displayPath(this));
 
         String pointName = point == null ? null : point.getPointname();
         String placeholder = getString(R.string.insp_pos_name_placeholder);
-        tvLineName.setText(getString(R.string.insp_line_point,
-                TextUtils.isEmpty(lineName) ? placeholder : lineName,
-                TextUtils.isEmpty(pointName) ? placeholder : pointName));
-
-        String zzName = UserSession.zzName(this);
-        String deptName = UserSession.deptName(this);
-        if (TextUtils.isEmpty(zzName)) {
-            zzName = placeholder;
-        }
-        if (TextUtils.isEmpty(deptName)) {
-            deptName = placeholder;
-        }
-        String name = TextUtils.isEmpty(person) ? placeholder : person;
-        tvOperator.setText(getString(R.string.insp_operator_prefix, zzName + " / " + deptName + " / " + name));
+        tvLineMeta.setText(getString(R.string.insp_line_point, TextUtils.isEmpty(pointName) ? placeholder : pointName));
 
         updateProgress();
     }
@@ -597,7 +584,7 @@ public class InspectionActivity extends AppCompatActivity {
 
         String json = new Gson().toJson(payload);
 
-        NFCPatrolDao.instance().addRecord3(point.getRfid(), person, deptId, json).enqueue(new ActivitySafeCallback<Void>(this) {
+        NFCPatrolDao.instance().addRecord3(point.getRfid(), userId, deptId, json).enqueue(new ActivitySafeCallback<Void>(this) {
             @Override
             protected void onSafeResponse(Activity activity, Call<Void> call, Void resp) {
                 showToast(getString(R.string.insp_submit_success));

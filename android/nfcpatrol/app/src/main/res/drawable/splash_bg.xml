@@ -1,9 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 启动窗口背景：与启动页一致，避免冷启动白屏/灰屏闪烁 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/app_bg" />
     <item>
-        <bitmap
-            android:gravity="center"
-            android:src="@mipmap/ic_launcher_foreground" />
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="@color/brand_primary_light"
+                android:centerColor="@color/brand_primary"
+                android:endColor="@color/brand_primary_deep" />
+        </shape>
     </item>
+    <item
+        android:width="96dp"
+        android:height="96dp"
+        android:drawable="@mipmap/ic_launcher"
+        android:gravity="center" />
 </layer-list>

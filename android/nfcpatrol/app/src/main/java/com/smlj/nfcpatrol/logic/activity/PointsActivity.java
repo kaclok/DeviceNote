@@ -201,9 +201,6 @@ public class PointsActivity extends AppCompatActivity {
     private void openInspection() {
         Intent intent = new Intent(this, InspectionActivity.class);
         intent.putExtra("point", point);
-        if (lineInfo != null && lineInfo.getLine() != null) {
-            intent.putExtra("lineName", lineInfo.getLine().getLinename());
-        }
         startActivity(intent);
     }
 

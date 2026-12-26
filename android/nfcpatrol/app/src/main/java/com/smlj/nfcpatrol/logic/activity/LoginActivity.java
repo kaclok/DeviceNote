@@ -41,7 +41,6 @@ public class LoginActivity extends AppCompatActivity {
     private HashMap<String, ArrayList<TNFCPatrolDept>> map = new HashMap<>();
     private Spinner spinnerDept;
 
-    @SuppressLint("ApplySharedPref")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -169,21 +168,29 @@ public class LoginActivity extends AppCompatActivity {
         EditText etName = findViewById(R.id.et_name);
         Button btnLogin = findViewById(R.id.btn_login);
         btnLogin.setOnClickListener(v -> {
-            var person = etName.getText().toString().trim();
-            if (person.isEmpty()) {
-                Toast toast = Toast.makeText(this, "姓名没有填写", Toast.LENGTH_SHORT);
+            // 登录身份为「用户工号」（6位数字，允许前导0），后续巡检记录统一写入该工号
+            var userId = etName.getText().toString().trim();
+            String error = null;
+            if (userId.isEmpty()) {
+                error = getString(R.string.login_err_empty);
+            } else if (!userId.matches("\\d{6}")) {
+                error = getString(R.string.login_err_format);
+            }
+            if (error != null) {
+                Toast toast = Toast.makeText(this, error, Toast.LENGTH_SHORT);
                 toast.setGravity(Gravity.CENTER, 0, 0);
                 toast.show();
+                etName.requestFocus();
                 return;
             }
 
-            UserSession.save(this, selectZZId, selectZZName, selectDeptId, selectDeptName, person);
+            UserSession.save(this, selectZZId, selectZZName, selectDeptId, selectDeptName, userId);
             Log.d(Const.prefsTag, "selectZZId:" + selectZZId + " selectZZName:" + selectZZName + " selectDeptId:" + selectDeptId + " selectDeptName:" + selectDeptName);
             startActivity(new Intent(this, MainActivity.class));
         });
 
-        var prefsTag_person = prefs.getString(Const.prefsTag_person, "");
-        etName.setText(prefsTag_person);
+        var prefsJobNo = prefs.getString(Const.prefsTag_jobNo, "");
+        etName.setText(prefsJobNo);
 
         var prefsTag_zzId = prefs.getString(Const.prefsTag_zzId, "1");
         int idx = ListUtil.finalIdx(prefsTag_zzId, deptsZZ, (aimId, ele) -> ele.getId().equals(aimId));

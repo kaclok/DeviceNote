@@ -19,6 +19,19 @@
     <color name="border_input">#D9E5E0</color>
     <color name="field_soft">#F5F8F7</color>
 
+    <!-- ===== NFC 扫描页（深色） ===== -->
+    <color name="scan_card_bg">#E6122A23</color>
+    <color name="scan_card_stroke">#33FFFFFF</color>
+    <color name="scan_sub_text">#A9CCC0</color>
+    <color name="scan_success_text">#7FE0C0</color>
+    <color name="scan_btn_bg">#1FFFFFFF</color>
+    <color name="scan_btn_stroke">#40FFFFFF</color>
+
+    <!-- ===== 页头文字（深青绿底上用浅色，保证对比度） ===== -->
+    <color name="hero_text">#D6EFE7</color>
+    <color name="hero_text_sub">#E8F5F0</color>
+    <color name="hero_chip_text">#F2FFFFFF</color>
+
     <!-- ===== 状态色 ===== -->
     <color name="green_soft">#E3F3EC</color>
     <color name="green_deep">#0F6E56</color>

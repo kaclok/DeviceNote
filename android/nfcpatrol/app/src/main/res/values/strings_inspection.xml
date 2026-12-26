@@ -2,8 +2,8 @@
 <resources>
 
     <!-- 页头 -->
-    <string name="insp_header_brand">NFC 智能巡检</string>
-    <string name="insp_line_point">%1$s / %2$s</string>
+    <string name="insp_header_brand">NFC巡检</string>
+    <string name="insp_line_point">%1$s</string>
     <string name="insp_operator_prefix">操作者：%1$s</string>
     <string name="insp_progress">已录 %1$d / %2$d</string>
 

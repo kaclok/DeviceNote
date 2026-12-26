@@ -12,6 +12,7 @@ import android.util.Log;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.smlj.nfcpatrol.R;
 import com.smlj.nfcpatrol.core.utils.VersionMgr;
 
 public class SplashActivity extends AppCompatActivity {
@@ -37,6 +38,8 @@ public class SplashActivity extends AppCompatActivity {
             finish();
             return;
         }
+
+        setContentView(R.layout.activity_splash);
 
         try {
             VersionMgr.check(this, () -> navigate(true), () -> navigate(false));

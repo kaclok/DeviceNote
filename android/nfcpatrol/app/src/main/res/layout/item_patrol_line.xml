@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 路线列表项：紧凑单卡，图标 + 路线名/周期 + 状态 + 扫码入口 -->
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="12dp"
+    android:layout_marginBottom="8dp"
     app:cardBackgroundColor="@color/surface"
-    app:cardCornerRadius="16dp"
+    app:cardCornerRadius="14dp"
     app:cardElevation="0dp"
     app:strokeColor="@color/border_light"
     app:strokeWidth="1dp">
@@ -13,21 +14,24 @@
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:padding="14dp">
+        android:paddingStart="12dp"
+        android:paddingTop="9dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="9dp">
 
         <!-- 左侧路线图标 -->
         <FrameLayout
             android:id="@+id/fl_icon"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:background="@drawable/bg_icon_circle"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent">
 
             <ImageView
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
                 android:layout_gravity="center"
                 android:contentDescription="@string/app_name"
                 android:src="@drawable/ic_nfc"
@@ -39,7 +43,7 @@
             android:id="@+id/tv_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
+            android:layout_marginStart="10dp"
             android:layout_marginEnd="8dp"
             android:ellipsize="end"
             android:maxLines="1"
@@ -56,14 +60,14 @@
             android:id="@+id/tv_time"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_marginTop="6dp"
+            android:layout_marginStart="10dp"
+            android:layout_marginTop="3dp"
             android:layout_marginEnd="8dp"
             android:ellipsize="end"
             android:maxLines="1"
             android:text="2025-12-26 08时开始（8h）"
             android:textColor="@color/text_tertiary"
-            android:textSize="11sp"
+            android:textSize="12sp"
             app:layout_constraintEnd_toStartOf="@id/tv_status"
             app:layout_constraintStart_toEndOf="@id/fl_icon"
             app:layout_constraintTop_toBottomOf="@id/tv_title" />
@@ -72,11 +76,11 @@
         <TextView
             android:id="@+id/tv_status"
             android:layout_width="wrap_content"
-            android:layout_height="28dp"
-            android:layout_marginEnd="10dp"
+            android:layout_height="26dp"
+            android:layout_marginEnd="8dp"
             android:background="@drawable/bg_status_pending"
             android:gravity="center"
-            android:minWidth="60dp"
+            android:minWidth="56dp"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
             android:text="待巡检"
@@ -90,13 +94,13 @@
         <!-- 点击进入 NFC 扫描 -->
         <ImageView
             android:id="@+id/iv_scan"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
             android:background="@drawable/bg_icon_circle"
             android:clickable="true"
             android:contentDescription="NFC扫描"
             android:focusable="true"
-            android:padding="7dp"
+            android:padding="6dp"
             android:src="@drawable/ic_nfc"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"

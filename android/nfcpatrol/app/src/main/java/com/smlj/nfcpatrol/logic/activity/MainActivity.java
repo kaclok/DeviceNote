@@ -41,7 +41,6 @@ public class MainActivity extends AppCompatActivity implements LineAdapter.OnIte
     private Call<ArrayList<LineInfo>> callLines;
     private LineAdapter lineAdapter = new LineAdapter();
     private RecyclerView recyclerView;
-    private LineInfo selectedLine;
     private View loadingView;
     private TextView emptyView;
     // 只有提交/巡检后返回才需要重新拉取，避免每次 onResume 都白等一次网络
@@ -84,6 +83,11 @@ public class MainActivity extends AppCompatActivity implements LineAdapter.OnIte
         selectedZzId = UserSession.zzId(this);
         var btnWebview = findViewById(R.id.btn_webview);
         btnWebview.setOnClickListener(v -> Refresh(selectedZzId));
+
+        // 页头 NFC 刷卡：与路线卡片扫码按钮一致，取标签后按 rfid 查巡检点并进入录入页
+        findViewById(R.id.btn_scan).setOnClickListener(v -> {
+            nfcLauncher.launch(new Intent(this, NFCScanActivity.class));
+        });
 
         TextView tv_title = findViewById(R.id.tv_title);
         tv_title.setText(UserSession.displayPath(this));
@@ -175,8 +179,6 @@ public class MainActivity extends AppCompatActivity implements LineAdapter.OnIte
 
     @Override
     public void onBtnScanClicked(LineInfo line) {
-        this.selectedLine = line;
-
         Intent intent = new Intent(this, NFCScanActivity.class);
         nfcLauncher.launch(intent);
     }
@@ -198,20 +200,11 @@ public class MainActivity extends AppCompatActivity implements LineAdapter.OnIte
                             toast.show();
                         } else {
                             var point = ls.get(0);
-                            if (selectedLine != null && point.getLineid() != selectedLine.getLine().getId()) {
-                                Toast toast = Toast.makeText(activity, "该NFC标签非选中路线的巡检点", Toast.LENGTH_SHORT);
-                                toast.setGravity(Gravity.CENTER, 0, 0);
-                                toast.show();
-                            } else {
-                                Intent intent = new Intent(activity, InspectionActivity.class);
-                                intent.putExtra("point", point);
-                                if (selectedLine != null && selectedLine.getLine() != null) {
-                                    intent.putExtra("lineName", selectedLine.getLine().getLinename());
-                                }
-                                // 巡检提交后返回，需要刷新已巡检数
-                                needRefresh = true;
-                                startActivity(intent);
-                            }
+                            Intent intent = new Intent(activity, InspectionActivity.class);
+                            intent.putExtra("point", point);
+                            // 巡检提交后返回，需要刷新已巡检数
+                            needRefresh = true;
+                            startActivity(intent);
                         }
                     }
                 });
